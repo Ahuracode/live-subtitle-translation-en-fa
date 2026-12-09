@@ -20,7 +20,10 @@ class StreamingResampler(
     private val phases: Int = 256,
 ) {
     private val step = inputRate.toDouble() / outputRate
-    private val cutoff = 0.95 * min(1.0, outputRate.toDouble() / inputRate)
+    private val cutoff = 0.95 * min(
+        1.0,
+        outputRate.toDouble() / inputRate,
+    )
 
     // table[phase * width + k] for k in 0 until width = 2 * halfTaps
     private val width = 2 * halfTaps
@@ -31,7 +34,10 @@ class StreamingResampler(
             for (k in 0 until width) {
                 // distance from the output point to input tap (k - halfTaps + 1)
                 val x = (k - halfTaps + 1) - frac
-                val v = sinc(x * cutoff) * cutoff * blackman(x, halfTaps.toDouble())
+                val v = sinc(x * cutoff) * cutoff * blackman(
+                    x,
+                    halfTaps.toDouble(),
+                )
                 t[p * width + k] = v.toFloat()
                 sum += v
             }
@@ -62,11 +68,23 @@ class StreamingResampler(
      */
     fun process(input: FloatArray, offset: Int, count: Int, output: FloatArray): Int {
         if (inputRate == outputRate) {
-            System.arraycopy(input, offset, output, 0, count)
+            System.arraycopy(
+                input,
+                offset,
+                output,
+                0,
+                count,
+            )
             return count
         }
         ensureCapacity(historyLen + count)
-        System.arraycopy(input, offset, history, historyLen, count)
+        System.arraycopy(
+            input,
+            offset,
+            history,
+            historyLen,
+            count,
+        )
         historyLen += count
 
         var produced = 0
@@ -98,7 +116,15 @@ class StreamingResampler(
         val keepFrom = ((positionNum / outputRate).toInt() - halfTaps + 1).coerceAtLeast(0)
         if (keepFrom > 0) {
             val remaining = historyLen - keepFrom
-            if (remaining > 0) System.arraycopy(history, keepFrom, history, 0, remaining)
+            if (remaining > 0) {
+                System.arraycopy(
+                    history,
+                    keepFrom,
+                    history,
+                    0,
+                    remaining,
+                )
+            }
             historyLen = remaining.coerceAtLeast(0)
             positionNum -= keepFrom.toLong() * outputRate
         }
@@ -106,7 +132,14 @@ class StreamingResampler(
     }
 
     private fun ensureCapacity(n: Int) {
-        if (n > history.size) history = history.copyOf(maxOf(n, history.size * 2))
+        if (n > history.size) {
+            history = history.copyOf(
+                maxOf(
+                    n,
+                    history.size * 2,
+                ),
+            )
+        }
     }
 
     companion object {

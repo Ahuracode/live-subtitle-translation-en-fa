@@ -1,20 +1,26 @@
 package dev.anilbeesetti.nextplayer.core.livecaptions
 
 import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.util.Log
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.CaptionsAudioSink
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelManager
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import java.io.File
+import java.io.FileNotFoundException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
 
 /**
@@ -31,7 +37,12 @@ import org.koin.core.annotation.Single
 class LiveCaptionsController(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val modelManager = ModelManager(File(appContext.noBackupFilesDir, "livecaptions-models"))
+    private val modelManager = ModelManager(
+        File(
+            appContext.noBackupFilesDir,
+            "livecaptions-models",
+        ),
+    )
     val subtitles = SubtitleManager()
 
     private val _status = MutableStateFlow<LiveCaptionsStatus>(LiveCaptionsStatus.Off)
@@ -42,6 +53,8 @@ class LiveCaptionsController(context: Context) {
     @Volatile private var engine: LiveCaptionsEngine? = null
     private var enabled = false
     private var downloadJob: Job? = null
+
+    /** Completes when every engine stopped so far has released its threads and models. */
     private var closingJob: Job? = null
 
     /** Whether this build/ABI ships the native recognizer (arm64-v8a and x86_64 builds with it). */
@@ -50,14 +63,80 @@ class LiveCaptionsController(context: Context) {
     /** Installed in the player's audio sink; forwards audio to the running engine, if any. */
     val audioSink: CaptionsAudioSink = object : CaptionsAudioSink {
         override val isCapturing: Boolean get() = engine?.isCapturing == true
+
         override fun onStreamStart(positionUs: Long) {
+            unsupportedAudio = false
             engine?.onStreamStart(positionUs)
         }
-        override fun onPcm(samples: FloatArray, count: Int, positionUs: Long) {
-            engine?.onPcm(samples, count, positionUs)
+
+        override fun onCaptureUnsupported() {
+            unsupportedAudio = true
         }
+
+        override fun onPcm(samples: FloatArray, count: Int, positionUs: Long) {
+            lastAudioAtMs = SystemClock.elapsedRealtime()
+            unsupportedAudio = false
+            engine?.onPcm(
+                samples,
+                count,
+                positionUs,
+            )
+        }
+
         override fun onStreamEnd() {
             engine?.onStreamEnd()
+        }
+    }
+
+    // ---- audio watchdog ----
+    // Passthrough (encoded audio to an HDMI receiver), offload and tunneling bypass the audio
+    // processors, and some PCM encodings are not converted: then no audio reaches the captions
+    // at all. Without this check the status would say "listening" forever.
+
+    @Volatile private var playing = false
+
+    @Volatile private var playingSinceMs = 0L
+
+    @Volatile private var lastAudioAtMs = 0L
+
+    @Volatile private var unsupportedAudio = false
+    private var watchdog: Job? = null
+
+    /** From the player: whether it is playing now (audio is expected only then). */
+    fun setPlaying(isPlaying: Boolean) {
+        if (isPlaying && !playing) playingSinceMs = SystemClock.elapsedRealtime()
+        playing = isPlaying
+    }
+
+    private fun startWatchdog() {
+        if (watchdog?.isActive == true) return
+        watchdog = scope.launch {
+            while (isActive) {
+                delay(WATCHDOG_INTERVAL_MS)
+                checkAudio()
+            }
+        }
+    }
+
+    private fun checkAudio() {
+        val e = engine ?: return
+        if (!e.isReady) return
+        val now = SystemClock.elapsedRealtime()
+        val silentWhilePlaying = playing &&
+            now - playingSinceMs > NO_AUDIO_TIMEOUT_MS &&
+            now - lastAudioAtMs > NO_AUDIO_TIMEOUT_MS
+        val unavailable = unsupportedAudio || silentWhilePlaying
+        synchronized(this) {
+            if (engine !== e) return
+            val current = _status.value
+            val showsUnavailable = current is LiveCaptionsStatus.Error &&
+                current.reason == LiveCaptionsStatus.Reason.AUDIO_UNAVAILABLE
+            if (unavailable && current == LiveCaptionsStatus.Listening) {
+                _status.value =
+                    LiveCaptionsStatus.Error(LiveCaptionsStatus.Reason.AUDIO_UNAVAILABLE)
+            } else if (!unavailable && showsUnavailable) {
+                _status.value = LiveCaptionsStatus.Listening
+            }
         }
     }
 
@@ -66,7 +145,20 @@ class LiveCaptionsController(context: Context) {
     fun setEnabled(value: Boolean) {
         if (value == enabled) return
         enabled = value
-        if (value) startIfPossible() else stop(LiveCaptionsStatus.Off)
+        if (value) {
+            startIfPossible()
+        } else {
+            cancelDownload()
+            stop(LiveCaptionsStatus.Off)
+        }
+    }
+
+    /**
+     * Mirror to download the models from instead of the upstream hosts (blank: upstream), from
+     * the user's settings. Files from a mirror are checked against the same pinned hashes.
+     */
+    fun setModelMirror(baseUrl: String?) {
+        modelManager.mirrorBaseUrl = baseUrl?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     /** The user agreed to download the missing models (sizes were shown). */
@@ -74,36 +166,176 @@ class LiveCaptionsController(context: Context) {
     fun downloadModels() {
         if (downloadJob?.isActive == true) return
         downloadJob = scope.launch {
-            val total = modelManager.missingDownloadBytes()
-            _status.value = LiveCaptionsStatus.Downloading(0, total)
+            // after a cancel nothing of this job may touch the status anymore
+            fun report(status: LiveCaptionsStatus) {
+                synchronized(this@LiveCaptionsController) { if (isActive) _status.value = status }
+            }
+            report(
+                LiveCaptionsStatus.Downloading(
+                    0,
+                    modelManager.missingDownloadBytes(),
+                ),
+            )
             try {
                 modelManager.downloadMissing(
-                    onProgress = { done, all -> _status.value = LiveCaptionsStatus.Downloading(done, all) },
+                    onProgress = { done, all ->
+                        report(
+                            LiveCaptionsStatus.Downloading(
+                                done,
+                                all,
+                            ),
+                        )
+                    },
                     isCancelled = { !isActive },
                 )
-                synchronized(this@LiveCaptionsController) { if (enabled) startIfPossible() else _status.value = LiveCaptionsStatus.Off }
+                if (isActive) onModelsChanged()
+            } catch (e: ModelManager.InsufficientSpaceException) {
+                Log.w(
+                    TAG,
+                    "not enough storage for the models",
+                    e,
+                )
+                report(
+                    LiveCaptionsStatus.Error(
+                        LiveCaptionsStatus.Reason.NOT_ENOUGH_SPACE,
+                        e.message,
+                    ),
+                )
             } catch (e: ModelManager.IntegrityException) {
-                Log.w(TAG, "model integrity check failed", e)
-                _status.value = LiveCaptionsStatus.Error(LiveCaptionsStatus.Reason.INTEGRITY_CHECK_FAILED, e.message)
+                Log.w(
+                    TAG,
+                    "model integrity check failed",
+                    e,
+                )
+                report(
+                    LiveCaptionsStatus.Error(
+                        LiveCaptionsStatus.Reason.INTEGRITY_CHECK_FAILED,
+                        e.message,
+                    ),
+                )
             } catch (e: InterruptedException) {
-                _status.value = LiveCaptionsStatus.ModelsMissing(modelManager.missingDownloadBytes())
+                // cancelled: cancelDownload() already set the status
             } catch (e: Exception) {
-                Log.w(TAG, "model download failed", e)
-                _status.value = LiveCaptionsStatus.Error(LiveCaptionsStatus.Reason.DOWNLOAD_FAILED, e.message)
+                Log.w(
+                    TAG,
+                    "model download failed",
+                    e,
+                )
+                report(
+                    LiveCaptionsStatus.Error(
+                        LiveCaptionsStatus.Reason.DOWNLOAD_FAILED,
+                        e.message,
+                    ),
+                )
             }
         }
     }
 
+    /**
+     * Stops a download at once (the connection is closed, not left to time out). The partial
+     * file is kept, so the next download resumes where this one stopped.
+     */
+    @Synchronized
     fun cancelDownload() {
-        downloadJob?.cancel()
+        val job = downloadJob ?: return
+        downloadJob = null
+        job.cancel()
+        modelManager.abortDownload()
+        if (job.isCompleted) return
+        _status.value = if (enabled) {
+            LiveCaptionsStatus.ModelsMissing(modelManager.missingDownloadBytes())
+        } else {
+            LiveCaptionsStatus.Off
+        }
     }
 
-    /** Frees the disk space of the downloaded models. */
-    @Synchronized
-    fun deleteModels() {
-        stop(LiveCaptionsStatus.Off)
-        modelManager.deleteAll()
-        if (enabled) startIfPossible()
+    /**
+     * Installs models from a folder the user picked (Storage Access Framework tree URI), for
+     * devices that cannot reach the download hosts. Files are matched by name in the folder and
+     * its subfolders and verified against the pinned hashes.
+     */
+    suspend fun importModels(treeUri: Uri): ModelManager.ImportResult =
+        withContext(Dispatchers.IO) {
+            val candidates = listTree(treeUri).map { (name, uri) ->
+                ModelManager.ImportCandidate(name) {
+                    appContext.contentResolver.openInputStream(uri)
+                        ?: throw FileNotFoundException(uri.toString())
+                }
+            }
+            val result = modelManager.import(candidates)
+            if (result.imported.isNotEmpty()) onModelsChanged()
+            if (result.failed.isNotEmpty()) {
+                _status.value = LiveCaptionsStatus.Error(
+                    LiveCaptionsStatus.Reason.IMPORT_FAILED,
+                    result.failed.joinToString(),
+                )
+            }
+            result
+        }
+
+    /** (display name, document URI) of every file in the tree, a few levels deep. */
+    private fun listTree(treeUri: Uri): List<Pair<String, Uri>> {
+        val out = ArrayList<Pair<String, Uri>>()
+        fun walk(documentId: String, depth: Int) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri,
+                documentId,
+            )
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            )
+            appContext.contentResolver.query(
+                children,
+                projection,
+                null,
+                null,
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth < MAX_IMPORT_DEPTH) {
+                            walk(
+                                id,
+                                depth + 1,
+                            )
+                        }
+                    } else {
+                        out += name to DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri,
+                            id,
+                        )
+                    }
+                }
+            }
+        }
+        walk(
+            DocumentsContract.getTreeDocumentId(treeUri),
+            0,
+        )
+        return out
+    }
+
+    /** Models were installed: start captions if they are on. */
+    private fun onModelsChanged() {
+        synchronized(this) {
+            if (enabled) startIfPossible() else _status.value = LiveCaptionsStatus.Off
+        }
+    }
+
+    /** Frees the disk space of the downloaded models; returns once they are deleted. */
+    suspend fun deleteModels() {
+        val closing = synchronized(this) {
+            stop(LiveCaptionsStatus.Off)
+            closingJob
+        }
+        // the stopped engine may still read the files while it shuts down
+        closing?.join()
+        withContext(Dispatchers.IO) { modelManager.deleteAll() }
+        synchronized(this) { if (enabled) startIfPossible() }
     }
 
     fun missingDownloadBytes(): Long = modelManager.missingDownloadBytes()
@@ -118,9 +350,9 @@ class LiveCaptionsController(context: Context) {
     /** The playback service is going away: release the models and threads. */
     @Synchronized
     fun release() {
-        downloadJob?.cancel()
-        stop(LiveCaptionsStatus.Off)
         enabled = false
+        cancelDownload()
+        stop(LiveCaptionsStatus.Off)
     }
 
     private fun startIfPossible() {
@@ -134,18 +366,35 @@ class LiveCaptionsController(context: Context) {
         }
         val missing = modelManager.missingDownloadBytes()
         if (missing > 0) {
-            if (downloadJob?.isActive != true) _status.value = LiveCaptionsStatus.ModelsMissing(missing)
+            if (downloadJob?.isActive !=
+                true
+            ) {
+                _status.value = LiveCaptionsStatus.ModelsMissing(missing)
+            }
             return
         }
-        val newEngine = LiveCaptionsEngine(
-            factory = NativeEngineFactory(modelManager.modelFiles(), LiveCaptionsConfig()),
+        lateinit var newEngine: LiveCaptionsEngine
+        newEngine = LiveCaptionsEngine(
+            factory = NativeEngineFactory(
+                modelManager.modelFiles(),
+                LiveCaptionsConfig(),
+            ),
             subtitles = subtitles,
-            onStatus = { _status.value = it },
-            log = { message, error -> Log.w(TAG, message, error) },
+            // an engine that was stopped meanwhile must not overwrite the current status
+            onStatus = { status -> if (engine === newEngine) _status.value = status },
+            log = { message, error ->
+                Log.w(
+                    TAG,
+                    message,
+                    error,
+                )
+            },
         )
         engine = newEngine
         _status.value = LiveCaptionsStatus.Loading
-        // never hold two copies of the models: wait until a previous engine released them
+        lastAudioAtMs = SystemClock.elapsedRealtime()
+        startWatchdog()
+        // never hold two copies of the models: start only once every earlier engine released them
         val previous = closingJob
         scope.launch {
             previous?.join()
@@ -157,12 +406,22 @@ class LiveCaptionsController(context: Context) {
         val e = engine
         engine = null
         _status.value = newStatus
-        // joining the worker threads can take a moment (a decode in progress): not on the caller
-        if (e != null) closingJob = scope.launch { e.close() }
+        if (e != null) {
+            // joining the worker threads can take a moment (a decode in progress): not on the
+            // caller. Chained, so closingJob covers every engine stopped so far.
+            val previous = closingJob
+            closingJob = scope.launch {
+                previous?.join()
+                e.close()
+            }
+        }
         subtitles.clear()
     }
 
     private companion object {
         const val TAG = "LiveCaptions"
+        const val MAX_IMPORT_DEPTH = 3
+        const val WATCHDOG_INTERVAL_MS = 1_000L
+        const val NO_AUDIO_TIMEOUT_MS = 4_000L
     }
 }

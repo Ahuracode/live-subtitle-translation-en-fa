@@ -6,6 +6,7 @@ import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.fake.FakeMediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.fake.FakePreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkClient
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkClientFactory
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkConnectionResolver
@@ -75,6 +76,7 @@ class PlayerServiceTeardownTest {
                         applicationScope
                     }
                     single<PreferencesRepository> { FakePreferencesRepository() }
+                    single { LiveCaptionsController(RuntimeEnvironment.getApplication()) }
                     single<MediaRepository> { FakeMediaRepository() }
                     single {
                         NextDataSourceFactory(

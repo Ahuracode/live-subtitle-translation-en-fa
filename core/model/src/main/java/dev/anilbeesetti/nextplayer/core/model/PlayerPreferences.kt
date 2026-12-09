@@ -71,6 +71,8 @@ data class PlayerPreferences(
     val liveCaptionsBackground: Boolean = true,
     // Distance of the captions from the bottom of the video, as a fraction of the video height.
     val liveCaptionsOffsetY: Float = DEFAULT_LIVE_CAPTIONS_OFFSET_Y,
+    // Base URL of a mirror for the caption models (blank: the upstream hosts).
+    val liveCaptionsModelMirror: String = "",
 ) {
 
     companion object {

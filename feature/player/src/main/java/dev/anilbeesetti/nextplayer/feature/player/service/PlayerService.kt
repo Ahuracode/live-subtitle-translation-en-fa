@@ -109,9 +109,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -1119,7 +1119,11 @@ class PlayerService : MediaSessionService() {
         trackSelector = DefaultTrackSelector(applicationContext).apply {
             setParameters(
                 buildUponParameters()
-                    .setTunnelingEnabled(playerPreferences.enableTunneledPlayback)
+                    // tunneling bypasses the audio processors: no live captions with it
+                    .setTunnelingEnabled(
+                        playerPreferences.enableTunneledPlayback &&
+                            !playerPreferences.liveCaptionsEnabled,
+                    )
                     .setPreferredAudioLanguage(playerPreferences.preferredAudioLanguage)
                     .setPreferredTextLanguage(playerPreferences.preferredSubtitleLanguage),
             )
@@ -1157,13 +1161,47 @@ class PlayerService : MediaSessionService() {
             }
 
         decoderManager.attach(player = player)
+        player.addListener(
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    liveCaptionsController.setPlaying(isPlaying)
+                }
+            },
+        )
         player.addAnalyticsListener(decoderAnalyticsListener)
 
         serviceScope.launch {
             preferencesRepository.playerPreferences
                 .map { it.liveCaptionsEnabled }
                 .distinctUntilChanged()
-                .collect { liveCaptionsController.setEnabled(it) }
+                .collect { enabled ->
+                    liveCaptionsController.setEnabled(enabled)
+                    // the captions tap needs decoded PCM: no tunneling or offload while they are on
+                    trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                            .setTunnelingEnabled(
+                                playerPreferences.enableTunneledPlayback && !enabled,
+                            )
+                            .setAudioOffloadPreferences(
+                                if (enabled) {
+                                    TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                                        .setAudioOffloadMode(
+                                            TrackSelectionParameters.AudioOffloadPreferences
+                                                .AUDIO_OFFLOAD_MODE_DISABLED,
+                                        )
+                                        .build()
+                                } else {
+                                    TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
+                                },
+                            ),
+                    )
+                }
+        }
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { it.liveCaptionsModelMirror }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setModelMirror(it) }
         }
 
         try {

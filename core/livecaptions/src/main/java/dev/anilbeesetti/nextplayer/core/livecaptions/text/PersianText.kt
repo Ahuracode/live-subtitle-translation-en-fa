@@ -15,15 +15,29 @@ object PersianText {
     private const val PDI = '\u2069'
 
     private val SPACED_NUMBER = Regex("""(\d)\s*([:.,/])\s+(\d)""")
-    private val LTR_RUN = Regex("""[A-Za-z0-9][A-Za-z0-9_.:,/%+\-'&@#]*(?:\s+[A-Za-z0-9][A-Za-z0-9_.:,/%+\-'&@#]*)*""")
+    private val LTR_RUN = Regex(
+        """[A-Za-z0-9][A-Za-z0-9_.:,/%+\-'&@#]*(?:\s+[A-Za-z0-9][A-Za-z0-9_.:,/%+\-'&@#]*)*""",
+    )
 
     fun normalize(text: String): String {
         var s = text
-            .replace('\u064A', '\u06CC') // ARABIC LETTER YEH
-            .replace('\u0649', '\u06CC') // ARABIC LETTER ALEF MAKSURA
-            .replace('\u0643', '\u06A9') // ARABIC LETTER KAF
+            .replace(
+                '\u064A',
+                '\u06CC',
+            ) // ARABIC LETTER YEH
+            .replace(
+                '\u0649',
+                '\u06CC',
+            ) // ARABIC LETTER ALEF MAKSURA
+            .replace(
+                '\u0643',
+                '\u06A9',
+            ) // ARABIC LETTER KAF
         s = SPACED_NUMBER.replace(s) { m -> m.groupValues[1] + m.groupValues[2] + m.groupValues[3] }
-        return s.replace(Regex("""\s{2,}"""), " ").trim()
+        return s.replace(
+            Regex("""\s{2,}"""),
+            " ",
+        ).trim()
     }
 
     /** [normalize] plus directional isolation of left-to-right runs. */
@@ -33,7 +47,12 @@ object PersianText {
         return LTR_RUN.replace(s) { m ->
             // keep trailing sentence punctuation outside the isolate: it belongs to the RTL sentence
             val run = m.value
-            val core = run.trimEnd('.', ',', ':', '-')
+            val core = run.trimEnd(
+                '.',
+                ',',
+                ':',
+                '-',
+            )
             LRI + core + PDI + run.substring(core.length)
         }
     }
@@ -44,7 +63,10 @@ object PersianText {
         var ltr = 0
         for (c in text) {
             when {
-                c in '\u0600'..'\u06FF' || c in '\uFB50'..'\uFDFF' || c in '\uFE70'..'\uFEFF' -> rtl++
+                c in '\u0600'..'\u06FF' ||
+                    c in '\uFB50'..'\uFDFF' ||
+                    c in '\uFE70'..'\uFEFF' -> rtl++
+
                 c.isLetter() -> ltr++
             }
         }

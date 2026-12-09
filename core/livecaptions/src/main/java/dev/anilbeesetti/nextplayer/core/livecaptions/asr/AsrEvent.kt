@@ -38,22 +38,37 @@ object AsrEventParser {
     fun parse(bytes: ByteArray?): List<AsrEvent> =
         if (bytes == null || bytes.isEmpty()) emptyList() else parse(bytes.toString(Charsets.UTF_8))
 
+    /**
+     * Never throws: malformed JSON gives no events, a malformed event is dropped on its own, so a
+     * bad result from the library cannot stop recognition.
+     */
     fun parse(text: String): List<AsrEvent> {
         if (text.isBlank()) return emptyList()
-        val root = json.parseToJsonElement(text) as? JsonArray ?: return emptyList()
-        return root.mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            when (obj["type"]?.jsonPrimitive?.content) {
-                "commit" -> AsrEvent.Commit(words(obj["words"]))
-                "replace" -> AsrEvent.Replace(words(obj["words"]))
-                "partial" -> AsrEvent.Partial(words(obj["open"]), words(obj["tail"]))
-                "language" -> obj["lang"]?.jsonPrimitive?.content?.let { AsrEvent.Language(it) }
-                "eou" -> AsrEvent.EndOfTurn(
-                    at = obj["at"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                    p = obj["p"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                )
-                else -> null
-            }
+        val root = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonArray
+            ?: return emptyList()
+        return root.mapNotNull { element -> runCatching { event(element) }.getOrNull() }
+    }
+
+    private fun event(element: kotlinx.serialization.json.JsonElement): AsrEvent? {
+        val obj = element as? JsonObject ?: return null
+        return when (obj["type"]?.jsonPrimitive?.content) {
+            "commit" -> AsrEvent.Commit(words(obj["words"]))
+
+            "replace" -> AsrEvent.Replace(words(obj["words"]))
+
+            "partial" -> AsrEvent.Partial(
+                words(obj["open"]),
+                words(obj["tail"]),
+            )
+
+            "language" -> obj["lang"]?.jsonPrimitive?.content?.let { AsrEvent.Language(it) }
+
+            "eou" -> AsrEvent.EndOfTurn(
+                at = obj["at"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                p = obj["p"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+            )
+
+            else -> null
         }
     }
 

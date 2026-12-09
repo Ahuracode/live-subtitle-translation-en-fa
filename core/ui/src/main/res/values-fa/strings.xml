@@ -390,8 +390,23 @@
     <string name="live_captions_error_integrity">مدل دانلودشده از بررسی سلامت رد شد و حذف شد. دوباره تلاش کنید.</string>
     <string name="live_captions_error_load">بارگذاری مدل‌های زیرنویس ممکن نشد</string>
     <string name="live_captions_retry">تلاش دوباره</string>
+    <string name="live_captions_cancel_download">لغو</string>
+    <string name="live_captions_error_audio">صدایی به زیرنویس زنده نمی‌رسد (پخش مستقیم صدا، offload یا قالب صوتی پشتیبانی‌نشده). ترک صوتی دیگری را امتحان کنید یا پخش مستقیم صدا را خاموش کنید.</string>
     <string name="live_captions_color_white">سفید</string>
     <string name="live_captions_color_yellow">زرد</string>
     <string name="live_captions_color_cyan">فیروزه‌ای</string>
     <string name="live_captions_color_green">سبز</string>
+    <string name="live_captions_language_unsupported">گفتار به زبان انگلیسی یا فارسی نیست. زیرنویس زنده متوقف شد.</string>
+    <string name="live_captions_error_runtime">زیرنویس زنده به خاطر یک خطا متوقف شد. آن را خاموش و دوباره روشن کنید.</string>
+    <string name="live_captions_error_space">فضای خالی کافی برای مدل‌های زیرنویس وجود ندارد</string>
+    <string name="live_captions_error_import">بعضی از فایل‌های مدل مطابقت نداشتند و استفاده نشدند: %1$s</string>
+    <string name="live_captions_mirror">نشانی دانلود مدل‌ها</string>
+    <string name="live_captions_mirror_default">پیش‌فرض (GitHub و Hugging Face)</string>
+    <string name="live_captions_mirror_desc">نشانی پایه یک سرور آینه که همین فایل‌های مدل را دارد (مثلاً https://example.org/models). هر فایل همچنان با SHA-256 ثابت خودش بررسی می‌شود. برای سرورهای پیش‌فرض خالی بگذارید.</string>
+    <string name="live_captions_import">وارد کردن مدل‌ها از یک پوشه</string>
+    <string name="live_captions_import_desc">پوشه‌ای را انتخاب کنید که فایل‌های مدلِ دانلودشده در جای دیگر در آن است (en-fa.tzf، silero_vad.onnx، tinylid.bin و فایل‌های marian-en-fa؛ فایل .gz هم قبول است)</string>
+    <string name="live_captions_import_running">در حال وارد کردن و بررسی مدل‌ها…</string>
+    <string name="live_captions_import_complete">همه مدل‌ها نصب شده‌اند</string>
+    <string name="live_captions_import_partial">%1$d فایل وارد شد؛ %2$d مدل هنوز موجود نیست</string>
+    <string name="live_captions_import_failed">این فایل‌ها مطابقت نداشتند و استفاده نشدند: %1$s</string>
 </resources>

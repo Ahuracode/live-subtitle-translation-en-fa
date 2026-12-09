@@ -100,11 +100,15 @@ class PlayerViewModel(
             is PlayerAction.OnSubtitleOptionEvent -> onSubtitleOptionEvent(action.event)
 
             is PlayerAction.SetLiveCaptionsEnabled -> viewModelScope.launch {
-                preferencesRepository.updatePlayerPreferences { it.copy(liveCaptionsEnabled = action.enabled) }
+                preferencesRepository.updatePlayerPreferences {
+                    it.copy(liveCaptionsEnabled = action.enabled)
+                }
             }
 
             is PlayerAction.SetLiveCaptionsDisplayMode -> viewModelScope.launch {
-                preferencesRepository.updatePlayerPreferences { it.copy(liveCaptionsDisplayMode = action.mode) }
+                preferencesRepository.updatePlayerPreferences {
+                    it.copy(liveCaptionsDisplayMode = action.mode)
+                }
             }
         }
     }

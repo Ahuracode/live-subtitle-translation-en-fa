@@ -3,6 +3,7 @@ package dev.anilbeesetti.nextplayer.core.livecaptions
 import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrEvent
 import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrWord
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -16,24 +17,33 @@ class LiveCaptionsEngineTest {
     /** Emits one sentence "word<n>." per second of audio, timed in session seconds. */
     private class FakeRecognizer(private val persian: Boolean = false) : SpeechRecognizer {
         override val chunkMs = 100
-        override fun newSession(languages: String?, startLanguage: String?) = object : RecognizerSession {
-            var samples = 0L
-            var emitted = 0
-            override fun push(pcm: FloatArray, offset: Int, count: Int): List<AsrEvent> {
-                samples += count
-                val out = ArrayList<AsrEvent>()
-                while ((emitted + 1) * 16_000L <= samples) {
-                    val t = emitted.toDouble()
-                    val text = if (persian) "سلام$emitted." else "word$emitted."
-                    out += AsrEvent.Commit(listOf(AsrWord(text, t + 0.2, t + 0.8)))
-                    emitted++
+        override fun newSession(languages: String?, startLanguage: String?) =
+            object : RecognizerSession {
+                var samples = 0L
+                var emitted = 0
+                override fun push(pcm: FloatArray, offset: Int, count: Int): List<AsrEvent> {
+                    samples += count
+                    val out = ArrayList<AsrEvent>()
+                    while ((emitted + 1) * 16_000L <= samples) {
+                        val t = emitted.toDouble()
+                        val text = if (persian) "سلام$emitted." else "word$emitted."
+                        out += AsrEvent.Commit(
+                            listOf(
+                                AsrWord(
+                                    text,
+                                    t + 0.2,
+                                    t + 0.8,
+                                ),
+                            ),
+                        )
+                        emitted++
+                    }
+                    return out
                 }
-                return out
+                override fun finish() = emptyList<AsrEvent>()
+                override val language: String? = if (persian) "fa" else "en"
+                override fun close() {}
             }
-            override fun finish() = emptyList<AsrEvent>()
-            override val language: String? = if (persian) "fa" else "en"
-            override fun close() {}
-        }
         override fun close() {}
     }
 
@@ -48,7 +58,13 @@ class LiveCaptionsEngineTest {
 
     private fun feed(engine: LiveCaptionsEngine, seconds: Int, startUs: Long) {
         val chunk = FloatArray(1_600)
-        for (i in 0 until seconds * 10) engine.onPcm(chunk, chunk.size, startUs + i * 100_000L)
+        for (i in 0 until seconds * 10) {
+            engine.onPcm(
+                chunk,
+                chunk.size,
+                startUs + i * 100_000L,
+            )
+        }
     }
 
     private fun waitFor(timeoutMs: Long = 5_000, condition: () -> Boolean) {
@@ -62,25 +78,62 @@ class LiveCaptionsEngineTest {
     @Test
     fun englishSentencesAreTimedOnTheMediaClockAndTranslated() {
         val subtitles = SubtitleManager()
-        val engine = LiveCaptionsEngine(Factory(), subtitles)
+        val engine = LiveCaptionsEngine(
+            Factory(),
+            subtitles,
+        )
         engine.start()
-        feed(engine, seconds = 3, startUs = 10_000_000L)
+        feed(
+            engine,
+            seconds = 3,
+            startUs = 10_000_000L,
+        )
         waitFor { subtitles.current().finals.count { it.status == SegmentStatus.DONE } == 3 }
         val finals = subtitles.current().finals
-        assertEquals(listOf(10_200L, 11_200L, 12_200L), finals.map { it.startTimeMs })
-        assertEquals("fa:word0.", finals[0].translatedText)
-        assertEquals(CaptionLanguage.ENGLISH, finals[0].language)
+        assertEquals(
+            listOf(
+                10_200L,
+                11_200L,
+                12_200L,
+            ),
+            finals.map { it.startTimeMs },
+        )
+        assertEquals(
+            "fa:word0.",
+            finals[0].translatedText,
+        )
+        assertEquals(
+            CaptionLanguage.ENGLISH,
+            finals[0].language,
+        )
         engine.close()
     }
 
     @Test
     fun persianIsNotTranslated() {
         val subtitles = SubtitleManager()
-        val engine = LiveCaptionsEngine(Factory(persian = true, translate = { error("must not translate") }), subtitles)
+        val engine = LiveCaptionsEngine(
+            Factory(
+                persian = true,
+                translate = {
+                    error("must not translate")
+                },
+            ),
+            subtitles,
+        )
         engine.start()
-        feed(engine, seconds = 2, startUs = 0)
+        feed(
+            engine,
+            seconds = 2,
+            startUs = 0,
+        )
         waitFor { subtitles.current().finals.size == 2 }
-        assertTrue(subtitles.current().finals.all { it.language == CaptionLanguage.PERSIAN && it.translatedText == null })
+        assertTrue(
+            subtitles.current().finals.all {
+                it.language == CaptionLanguage.PERSIAN &&
+                    it.translatedText == null
+            },
+        )
         engine.close()
     }
 
@@ -93,7 +146,10 @@ class LiveCaptionsEngineTest {
             Factory(translate = {
                 if (translationStarted.count > 0) {
                     translationStarted.countDown()
-                    release.await(5, TimeUnit.SECONDS)
+                    release.await(
+                        5,
+                        TimeUnit.SECONDS,
+                    )
                     "late"
                 } else {
                     "fresh"
@@ -102,12 +158,30 @@ class LiveCaptionsEngineTest {
             subtitles,
         )
         engine.start()
-        feed(engine, seconds = 1, startUs = 0)
-        assertTrue(translationStarted.await(5, TimeUnit.SECONDS))
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 0,
+        )
+        assertTrue(
+            translationStarted.await(
+                5,
+                TimeUnit.SECONDS,
+            ),
+        )
         engine.onStreamStart(120_000_000L) // seek to 2:00 while translating
         release.countDown()
-        feed(engine, seconds = 1, startUs = 120_000_000L)
-        waitFor { subtitles.current().finals.any { it.startTimeMs >= 120_000 && it.status == SegmentStatus.DONE } }
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 120_000_000L,
+        )
+        waitFor {
+            subtitles.current().finals.any {
+                it.startTimeMs >= 120_000 &&
+                    it.status == SegmentStatus.DONE
+            }
+        }
         Thread.sleep(200)
         assertTrue(subtitles.current().finals.none { it.translatedText == "late" })
         assertTrue(subtitles.current().finals.any { it.translatedText == "fresh" })
@@ -117,12 +191,22 @@ class LiveCaptionsEngineTest {
     @Test
     fun captionsStartedMidStreamUseThePlayerPosition() {
         val subtitles = SubtitleManager()
-        val engine = LiveCaptionsEngine(Factory(), subtitles)
+        val engine = LiveCaptionsEngine(
+            Factory(),
+            subtitles,
+        )
         engine.start()
         // no onStreamStart: captions were turned on during playback at 0:42
-        feed(engine, seconds = 1, startUs = 42_000_000L)
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 42_000_000L,
+        )
         waitFor { subtitles.current().finals.isNotEmpty() }
-        assertEquals(42_200L, subtitles.current().finals[0].startTimeMs)
+        assertEquals(
+            42_200L,
+            subtitles.current().finals[0].startTimeMs,
+        )
         engine.close()
     }
 
@@ -130,15 +214,377 @@ class LiveCaptionsEngineTest {
     fun translationQueueIsBounded() {
         val subtitles = SubtitleManager()
         val engine = LiveCaptionsEngine(
-            Factory(translate = { Thread.sleep(300); "t" }),
+            Factory(translate = {
+                Thread.sleep(300)
+                "t"
+            }),
             subtitles,
-            LiveCaptionsConfig(translationQueueCapacity = 2),
+            LiveCaptionsConfig(
+                translationQueueCapacity = 2,
+                maxStartBacklogMs = Long.MAX_VALUE,
+            ),
         )
         engine.start()
-        feed(engine, seconds = 8, startUs = 0)
-        waitFor(10_000) { subtitles.current().finals.size == 8 && subtitles.current().finals.none { it.status == SegmentStatus.TRANSLATING } }
-        val skipped = subtitles.current().finals.count { it.status == SegmentStatus.TRANSLATION_SKIPPED }
-        assertTrue("some sentences should be skipped, got $skipped", skipped > 0)
+        feed(
+            engine,
+            seconds = 8,
+            startUs = 0,
+        )
+        waitFor(10_000) {
+            subtitles.current().finals.size == 8 &&
+                subtitles.current().finals.none { it.status == SegmentStatus.TRANSLATING }
+        }
+        val skipped = subtitles.current().finals.count {
+            it.status ==
+                SegmentStatus.TRANSLATION_SKIPPED
+        }
+        assertTrue(
+            "some sentences should be skipped, got $skipped",
+            skipped > 0,
+        )
         engine.close()
+    }
+
+    @Test
+    fun aResultComputedDuringASeekIsDropped() {
+        val subtitles = SubtitleManager()
+        val pushBlocked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val factory = object : EngineFactory {
+            override fun createRecognizer(): SpeechRecognizer = object : SpeechRecognizer {
+                override val chunkMs = 100
+                var first = true
+                override fun newSession(
+                    languages: String?,
+                    startLanguage: String?,
+                ): RecognizerSession {
+                    val inner = FakeRecognizer().newSession(
+                        languages,
+                        startLanguage,
+                    )
+                    val blockThis = first
+                    first = false
+                    return object : RecognizerSession by inner {
+                        override fun push(
+                            pcm: FloatArray,
+                            offset: Int,
+                            count: Int,
+                        ): List<AsrEvent> {
+                            val events = inner.push(
+                                pcm,
+                                offset,
+                                count,
+                            )
+                            if (blockThis && events.isNotEmpty()) {
+                                // a long decode: the user seeks meanwhile
+                                pushBlocked.countDown()
+                                release.await(
+                                    5,
+                                    TimeUnit.SECONDS,
+                                )
+                            }
+                            return events
+                        }
+                    }
+                }
+                override fun close() {}
+            }
+            override fun createLanguageIdentifier(): LanguageIdentifier? = null
+            override fun createTranslator(): SentenceTranslator = SentenceTranslator { "fa:$it" }
+        }
+        val engine = LiveCaptionsEngine(
+            factory,
+            subtitles,
+        )
+        engine.start()
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 0,
+        )
+        assertTrue(
+            pushBlocked.await(
+                5,
+                TimeUnit.SECONDS,
+            ),
+        )
+        engine.onStreamStart(60_000_000L)
+        release.countDown()
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 60_000_000L,
+        )
+        waitFor { subtitles.current().finals.isNotEmpty() }
+        Thread.sleep(200)
+        val finals = subtitles.current().finals
+        assertTrue(
+            "stale result leaked: $finals",
+            finals.all { it.startTimeMs >= 60_000 },
+        )
+        engine.close()
+    }
+
+    @Test
+    fun audioThatPiledUpWhileLoadingIsSkipped() {
+        val subtitles = SubtitleManager()
+        val loaded = CountDownLatch(1)
+        val factory = object : EngineFactory {
+            override fun createRecognizer(): SpeechRecognizer {
+                loaded.await(
+                    5,
+                    TimeUnit.SECONDS,
+                )
+                return FakeRecognizer()
+            }
+            override fun createLanguageIdentifier(): LanguageIdentifier? = null
+            override fun createTranslator(): SentenceTranslator = SentenceTranslator { it }
+        }
+        val engine = LiveCaptionsEngine(
+            factory,
+            subtitles,
+        )
+        engine.start()
+        feed(
+            engine,
+            seconds = 10,
+            startUs = 0,
+        )
+        loaded.countDown()
+        waitFor { subtitles.current().finals.isNotEmpty() }
+        assertTrue(subtitles.current().finals.all { it.startTimeMs >= 8_500 })
+        engine.close()
+    }
+
+    @Test
+    fun aRuntimeFailureStopsCapturingAndIsReported() {
+        val statuses = java.util.concurrent.CopyOnWriteArrayList<LiveCaptionsStatus>()
+        val factory = object : EngineFactory {
+            override fun createRecognizer(): SpeechRecognizer = object : SpeechRecognizer {
+                override val chunkMs = 100
+                override fun newSession(languages: String?, startLanguage: String?) =
+                    object : RecognizerSession {
+                        override fun push(
+                            pcm: FloatArray,
+                            offset: Int,
+                            count: Int,
+                        ): List<AsrEvent> = error("native failure")
+                        override fun finish() = emptyList<AsrEvent>()
+                        override val language: String? = null
+                        override fun close() {}
+                    }
+                override fun close() {}
+            }
+            override fun createLanguageIdentifier(): LanguageIdentifier? = null
+            override fun createTranslator(): SentenceTranslator = SentenceTranslator { it }
+        }
+        val engine = LiveCaptionsEngine(
+            factory,
+            SubtitleManager(),
+            onStatus = { statuses += it },
+        )
+        engine.start()
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 0,
+        )
+        waitFor { !engine.isCapturing }
+        assertTrue(
+            statuses.any {
+                it is LiveCaptionsStatus.Error &&
+                    it.reason == LiveCaptionsStatus.Reason.RUNTIME_FAILED
+            },
+        )
+        engine.close() // returns: both threads ended
+    }
+
+    /** One long sentence "hola." of 1.8 s every 2 s of audio. */
+    private class LongWordRecognizer : SpeechRecognizer {
+        override val chunkMs = 100
+        override fun newSession(languages: String?, startLanguage: String?) =
+            object : RecognizerSession {
+                var samples = 0L
+                var emitted = 0
+                override fun push(pcm: FloatArray, offset: Int, count: Int): List<AsrEvent> {
+                    samples += count
+                    val out = ArrayList<AsrEvent>()
+                    while ((emitted + 1) * 32_000L <= samples) {
+                        val t = emitted * 2.0
+                        out += AsrEvent.Commit(
+                            listOf(
+                                AsrWord(
+                                    "hola$emitted.",
+                                    t + 0.1,
+                                    t + 1.9,
+                                ),
+                            ),
+                        )
+                        emitted++
+                    }
+                    return out
+                }
+                override fun finish() = emptyList<AsrEvent>()
+                override val language: String? = null
+                override fun close() {}
+            }
+        override fun close() {}
+    }
+
+    @Test
+    fun unsupportedLanguagePausesAndResumesWhenSpeechIsSupportedAgain() {
+        val statuses = java.util.concurrent.CopyOnWriteArrayList<LiveCaptionsStatus>()
+        val spoken = java.util.concurrent.atomic.AtomicReference("es")
+        val factory = object : EngineFactory {
+            override fun createRecognizer(): SpeechRecognizer = LongWordRecognizer()
+            override fun createLanguageIdentifier() = LanguageIdentifier { _, _, _ ->
+                mapOf(
+                    spoken.get() to 0.97f,
+                    "fa" to 0.03f,
+                )
+            }
+            override fun createTranslator(): SentenceTranslator = SentenceTranslator { it }
+        }
+        val engine = LiveCaptionsEngine(
+            factory,
+            SubtitleManager(),
+            LiveCaptionsConfig(
+                unsupportedPauseMs = 2_000,
+                unsupportedRecheckMs = 1_000,
+                maxStartBacklogMs = Long.MAX_VALUE,
+            ),
+            onStatus = { statuses += it },
+        )
+        engine.start()
+        var t = 0L
+        repeat(12) {
+            feed(
+                engine,
+                seconds = 1,
+                startUs = t,
+            )
+            t += 1_000_000L
+            Thread.sleep(50)
+        }
+        waitFor { statuses.contains(LiveCaptionsStatus.UnsupportedLanguage) }
+        spoken.set("en")
+        repeat(6) {
+            feed(
+                engine,
+                seconds = 1,
+                startUs = t,
+            )
+            t += 1_000_000L
+            Thread.sleep(50)
+        }
+        waitFor { statuses.last() == LiveCaptionsStatus.Listening }
+        engine.close()
+    }
+
+    /** Counts what was created and closed; push() can simulate a slow, uninterruptible native call. */
+    private class TrackingFactory(private val pushMs: Long = 0) : EngineFactory {
+        val created = java.util.concurrent.atomic.AtomicInteger()
+        val closed = java.util.concurrent.atomic.AtomicInteger()
+        val inPush = CountDownLatch(1)
+
+        override fun createRecognizer(): SpeechRecognizer {
+            created.incrementAndGet()
+            return object : SpeechRecognizer {
+                override val chunkMs = 100
+                override fun newSession(
+                    languages: String?,
+                    startLanguage: String?,
+                ): RecognizerSession {
+                    created.incrementAndGet()
+                    return object : RecognizerSession {
+                        override fun push(
+                            pcm: FloatArray,
+                            offset: Int,
+                            count: Int,
+                        ): List<AsrEvent> {
+                            inPush.countDown()
+                            // like a JNI call: ignores interrupts and runs to its end
+                            val end = System.nanoTime() + pushMs * 1_000_000
+                            while (System.nanoTime() < end) Thread.onSpinWait()
+                            return emptyList()
+                        }
+                        override fun finish() = emptyList<AsrEvent>()
+                        override val language: String? = "en"
+                        override fun close() {
+                            closed.incrementAndGet()
+                        }
+                    }
+                }
+                override fun close() {
+                    closed.incrementAndGet()
+                }
+            }
+        }
+
+        override fun createLanguageIdentifier(): LanguageIdentifier? = null
+
+        override fun createTranslator(): SentenceTranslator {
+            created.incrementAndGet()
+            return object : SentenceTranslator, java.io.Closeable {
+                override fun translate(sentence: String) = sentence
+                override fun close() {
+                    closed.incrementAndGet()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun closeDuringANativeCallReturnsOnlyAfterEverythingIsReleased() {
+        repeat(5) {
+            val factory = TrackingFactory(pushMs = 150)
+            val engine = LiveCaptionsEngine(
+                factory,
+                SubtitleManager(),
+            )
+            engine.start()
+            feed(
+                engine,
+                seconds = 1,
+                startUs = 0,
+            )
+            assertTrue(
+                factory.inPush.await(
+                    5,
+                    TimeUnit.SECONDS,
+                ),
+            )
+            engine.close()
+            // no thread may still hold a model once close() returned
+            assertEquals(
+                factory.created.get(),
+                factory.closed.get(),
+            )
+            assertTrue(factory.created.get() >= 2)
+        }
+    }
+
+    @Test
+    fun closeWhileIdleIsPromptAndIdempotent() {
+        val factory = TrackingFactory()
+        val engine = LiveCaptionsEngine(
+            factory,
+            SubtitleManager(),
+        )
+        engine.start()
+        waitFor { factory.created.get() >= 2 } // recognizer and translator loaded, no audio yet
+        val started = System.nanoTime()
+        engine.close()
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+        assertEquals(
+            factory.created.get(),
+            factory.closed.get(),
+        )
+        engine.close()
+        assertEquals(
+            factory.created.get(),
+            factory.closed.get(),
+        )
+        assertTrue(!engine.isCapturing)
     }
 }

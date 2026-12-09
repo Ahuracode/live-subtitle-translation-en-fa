@@ -635,8 +635,23 @@
     <string name="live_captions_error_integrity">Downloaded model failed the integrity check and was deleted. Try again.</string>
     <string name="live_captions_error_load">Could not load the caption models</string>
     <string name="live_captions_retry">Retry</string>
+    <string name="live_captions_cancel_download">Cancel</string>
+    <string name="live_captions_error_audio">No audio reaches live captions (passthrough, offload or an unsupported audio format). Try another audio track or turn off audio passthrough.</string>
     <string name="live_captions_color_white">White</string>
     <string name="live_captions_color_yellow">Yellow</string>
     <string name="live_captions_color_cyan">Cyan</string>
     <string name="live_captions_color_green">Green</string>
+    <string name="live_captions_language_unsupported">Speech is not in English or Persian. Live captions are paused.</string>
+    <string name="live_captions_error_runtime">Live captions stopped because of an error. Turn them off and on again.</string>
+    <string name="live_captions_error_space">Not enough storage for the caption models</string>
+    <string name="live_captions_error_import">Some model files did not match and were not used: %1$s</string>
+    <string name="live_captions_mirror">Model download address</string>
+    <string name="live_captions_mirror_default">Default (GitHub and Hugging Face)</string>
+    <string name="live_captions_mirror_desc">Base address of a mirror that has the same model files (for example https://example.org/models). Every file is still checked against its fixed SHA-256. Leave empty for the default hosts.</string>
+    <string name="live_captions_import">Import models from a folder</string>
+    <string name="live_captions_import_desc">Pick a folder that has the model files you downloaded elsewhere (en-fa.tzf, silero_vad.onnx, tinylid.bin, marian-en-fa files; .gz is accepted)</string>
+    <string name="live_captions_import_running">Importing and checking models…</string>
+    <string name="live_captions_import_complete">All models are installed</string>
+    <string name="live_captions_import_partial">Imported %1$d files; %2$d models are still missing</string>
+    <string name="live_captions_import_failed">These files did not match and were not used: %1$s</string>
 </resources>

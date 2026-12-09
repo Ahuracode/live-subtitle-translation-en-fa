@@ -13,6 +13,12 @@ sealed interface LiveCaptionsStatus {
 
     data object Listening : LiveCaptionsStatus
 
+    /**
+     * The speech is in a language the models do not support (neither English nor Persian):
+     * recognition is paused and the language is checked again from time to time.
+     */
+    data object UnsupportedLanguage : LiveCaptionsStatus
+
     data class Error(val reason: Reason, val detail: String? = null) : LiveCaptionsStatus
 
     enum class Reason {
@@ -21,5 +27,14 @@ sealed interface LiveCaptionsStatus {
         DOWNLOAD_FAILED,
         INTEGRITY_CHECK_FAILED,
         AUDIO_UNAVAILABLE,
+
+        /** Recognition failed while running (not while loading the models). */
+        RUNTIME_FAILED,
+
+        /** Not enough free storage for the models. */
+        NOT_ENOUGH_SPACE,
+
+        /** Models picked from the device did not match the expected files. */
+        IMPORT_FAILED,
     }
 }

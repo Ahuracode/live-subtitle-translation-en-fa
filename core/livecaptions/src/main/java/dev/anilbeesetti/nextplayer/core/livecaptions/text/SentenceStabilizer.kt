@@ -31,7 +31,9 @@ class SentenceStabilizer(
             pending += w
             when {
                 endsSentence(w.text) -> flushTo(out)
-                pending.size >= maxWords || pending.last().endMs - pending.first().startMs >= maxSentenceMs ->
+
+                pending.size >= maxWords ||
+                    pending.last().endMs - pending.first().startMs >= maxSentenceMs ->
                     splitLong(out)
             }
         }
@@ -39,7 +41,13 @@ class SentenceStabilizer(
     }
 
     /** End of turn (tinyasr "eou" with p > 0.5), stream end or seek: close what is pending. */
-    fun flush(): List<CaptionWord>? = if (pending.isEmpty()) null else pending.toList().also { pending.clear() }
+    fun flush(): List<CaptionWord>? = if (pending.isEmpty()) {
+        null
+    } else {
+        pending.toList().also {
+            pending.clear()
+        }
+    }
 
     private fun flushTo(out: MutableList<List<CaptionWord>>) {
         flush()?.let { out += it }
@@ -47,12 +55,20 @@ class SentenceStabilizer(
 
     private fun splitLong(out: MutableList<List<CaptionWord>>) {
         // close at the last clause boundary (not too close to the start) when there is one
-        val cut = (pending.size - 2 downTo pending.size / 3).firstOrNull { i -> endsClause(pending[i].text) }
+        val cut = (pending.size - 2 downTo pending.size / 3).firstOrNull { i ->
+            endsClause(pending[i].text)
+        }
         if (cut == null) {
             flushTo(out)
         } else {
-            out += pending.subList(0, cut + 1).toList()
-            val rest = pending.subList(cut + 1, pending.size).toList()
+            out += pending.subList(
+                0,
+                cut + 1,
+            ).toList()
+            val rest = pending.subList(
+                cut + 1,
+                pending.size,
+            ).toList()
             pending.clear()
             pending.addAll(rest)
         }
@@ -60,11 +76,39 @@ class SentenceStabilizer(
 
     companion object {
         private val ABBREVIATIONS = setOf(
-            "mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "jr.", "sr.", "vs.", "etc.", "e.g.", "i.e.", "u.s.", "no.",
+            "mr.",
+            "mrs.",
+            "ms.",
+            "dr.",
+            "prof.",
+            "st.",
+            "jr.",
+            "sr.",
+            "vs.",
+            "etc.",
+            "e.g.",
+            "i.e.",
+            "u.s.",
+            "a.m.",
+            "p.m.",
+            "inc.",
+            "ltd.",
+            "co.",
+            "corp.",
+            "mt.",
+            "approx.",
+            "no.",
         )
 
         fun endsSentence(word: String): Boolean {
-            val t = word.trimEnd('"', '\'', ')', '»', '”', '’')
+            val t = word.trimEnd(
+                '"',
+                '\'',
+                ')',
+                '»',
+                '”',
+                '’',
+            )
             if (t.isEmpty()) return false
             if (t.lowercase() in ABBREVIATIONS) return false
             return when (t.last()) {
@@ -74,8 +118,13 @@ class SentenceStabilizer(
         }
 
         fun endsClause(word: String): Boolean {
-            val t = word.trimEnd('"', '\'', ')')
-            return t.endsWith(',') || t.endsWith('،') || t.endsWith(';') || t.endsWith('؛') || t.endsWith(':')
+            val t = word.trimEnd(
+                '"',
+                '\'',
+                ')',
+            )
+            return t.endsWith(',') || t.endsWith('،') || t.endsWith(';') || t.endsWith('؛') ||
+                t.endsWith(':')
         }
     }
 }

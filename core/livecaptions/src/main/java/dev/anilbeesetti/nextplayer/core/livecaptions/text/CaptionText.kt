@@ -18,5 +18,4 @@ fun List<CaptionWord>.joinToCaptionText(): String {
 }
 
 /** Lowercase, letters and digits only: for comparing words across overlapping chunks. */
-internal fun normalizeWord(text: String): String =
-    text.lowercase().filter { it.isLetterOrDigit() }
+internal fun normalizeWord(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }

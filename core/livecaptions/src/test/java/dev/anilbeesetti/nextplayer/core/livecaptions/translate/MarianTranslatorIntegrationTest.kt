@@ -26,18 +26,30 @@ class MarianTranslatorIntegrationTest {
     @Test
     fun tokenizerMatchesHuggingFace() {
         assumeTrue(dir?.isDirectory == true)
-        val tokenizer = MarianTokenizer.load(File(dir, MarianTranslator.TOKENIZER))
+        val tokenizer = MarianTokenizer.load(
+            File(
+                dir,
+                MarianTranslator.TOKENIZER,
+            ),
+        )
         for (ref in references()) {
             val en = ref["en"]!!.jsonPrimitive.content
             val expected = ref["src_ids"]!!.jsonArray.map { it.jsonPrimitive.int }.toIntArray()
-            assertArrayEquals(en, expected, tokenizer.encode(en))
+            assertArrayEquals(
+                en,
+                expected,
+                tokenizer.encode(en),
+            )
         }
     }
 
     @Test
     fun greedyTranslationMatchesPythonReference() {
         assumeTrue(dir?.isDirectory == true)
-        MarianTranslator.load(dir!!, threads = 2).use { t ->
+        MarianTranslator.load(
+            dir!!,
+            threads = 2,
+        ).use { t ->
             var matches = 0
             val refs = references()
             for (ref in refs) {
@@ -46,10 +58,20 @@ class MarianTranslatorIntegrationTest {
                 val started = System.nanoTime()
                 val got = t.translate(en)
                 val ms = (System.nanoTime() - started) / 1e6
-                println("MT %.1f ms | %s | %s".format(ms, en, got))
+                println(
+                    "MT %.1f ms | %s | %s".format(
+                        ms,
+                        en,
+                        got,
+                    ),
+                )
                 if (got == expected) matches++
             }
-            assertEquals("greedy output should equal the Python reference", refs.size, matches)
+            assertEquals(
+                "greedy output should equal the Python reference",
+                refs.size,
+                matches,
+            )
         }
     }
 }

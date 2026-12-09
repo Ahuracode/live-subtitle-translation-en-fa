@@ -319,15 +319,28 @@ private fun LiveCaptionsToggle(state: LiveCaptionsToggleState) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = state.enabled, role = Role.Switch, onValueChange = state.onEnabledChange)
+            .toggleable(
+                value = state.enabled,
+                role = Role.Switch,
+                onValueChange = state.onEnabledChange,
+            )
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = stringResource(R.string.live_captions), style = MaterialTheme.typography.titleSmall)
-            Text(text = stringResource(R.string.live_captions_offline_note), style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = stringResource(R.string.live_captions),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = stringResource(R.string.live_captions_offline_note),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
-        Switch(checked = state.enabled, onCheckedChange = null)
+        Switch(
+            checked = state.enabled,
+            onCheckedChange = null,
+        )
     }
     if (state.enabled) {
         LiveCaptionsDisplayMode.entries.forEach { mode ->

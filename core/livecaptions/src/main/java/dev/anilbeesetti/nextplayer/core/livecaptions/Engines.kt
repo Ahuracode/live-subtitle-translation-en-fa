@@ -37,16 +37,30 @@ interface EngineFactory {
 }
 
 /** Production engines on top of the JNI / ONNX Runtime wrappers. */
-class NativeEngineFactory(private val models: ModelFiles, private val config: LiveCaptionsConfig) : EngineFactory {
+class NativeEngineFactory(private val models: ModelFiles, private val config: LiveCaptionsConfig) :
+    EngineFactory {
     override fun createRecognizer(): SpeechRecognizer {
-        val engine = TinyAsrEngine.load(models.asrModel, models.vadModel)
+        val engine = TinyAsrEngine.load(
+            models.asrModel,
+            models.vadModel,
+        )
         return object : SpeechRecognizer {
             override val chunkMs: Int = engine.chunkMs.takeIf { it > 0 } ?: 320
-            override fun prepareCurrentThread() = engine.configureThreadsForCurrentThread(config.asrThreads)
+            override fun prepareCurrentThread() =
+                engine.configureThreadsForCurrentThread(config.asrThreads)
             override fun newSession(languages: String?, startLanguage: String?): RecognizerSession {
-                val s = engine.newSession(languages, startLanguage, config.asrBeam, config.lowCpu)
+                val s = engine.newSession(
+                    languages,
+                    startLanguage,
+                    config.asrBeam,
+                    config.lowCpu,
+                )
                 return object : RecognizerSession {
-                    override fun push(pcm: FloatArray, offset: Int, count: Int) = s.push(pcm, offset, count)
+                    override fun push(pcm: FloatArray, offset: Int, count: Int) = s.push(
+                        pcm,
+                        offset,
+                        count,
+                    )
                     override fun finish() = s.finish()
                     override val language: String? get() = s.language
                     override fun close() = s.close()
@@ -59,15 +73,25 @@ class NativeEngineFactory(private val models: ModelFiles, private val config: Li
     override fun createLanguageIdentifier(): LanguageIdentifier? {
         val lid = TinyLidEngine.load(models.lidModel)
         return object : LanguageIdentifier, Closeable {
-            override fun predict(audio: FloatArray, offset: Int, count: Int) = lid.predict(audio, offset, count)
+            override fun predict(audio: FloatArray, offset: Int, count: Int) = lid.predict(
+                audio,
+                offset,
+                count,
+            )
             override fun close() = lid.close()
         }
     }
 
     override fun createTranslator(): SentenceTranslator {
-        val t = MarianTranslator.load(models.marianDir, config.translationThreads)
+        val t = MarianTranslator.load(
+            models.marianDir,
+            config.translationThreads,
+        )
         return object : SentenceTranslator, Closeable {
-            override fun translate(sentence: String) = t.translate(sentence, beam = config.translationBeam)
+            override fun translate(sentence: String) = t.translate(
+                sentence,
+                beam = config.translationBeam,
+            )
             override fun close() = t.close()
         }
     }
@@ -99,4 +123,13 @@ data class LiveCaptionsConfig(
     val translationQueueCapacity: Int = 3,
     /** A sentence that ended this long before the newest audio is not worth translating anymore. */
     val translationStaleMs: Long = 12_000,
+    /**
+     * Audio that piled up while the models were loading is skipped when it is longer than this:
+     * recognition starts [overlapMs] before the newest audio instead of seconds behind.
+     */
+    val maxStartBacklogMs: Long = 3_000,
+    /** Speech judged to be in an unsupported language for this long pauses recognition. */
+    val unsupportedPauseMs: Long = 15_000,
+    /** While paused for an unsupported language, the language is checked again this often. */
+    val unsupportedRecheckMs: Long = 5_000,
 )

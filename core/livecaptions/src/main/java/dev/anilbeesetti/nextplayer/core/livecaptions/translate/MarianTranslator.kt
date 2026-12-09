@@ -33,107 +33,220 @@ class MarianTranslator private constructor(
     /** Translates one sentence. [beam] 1: greedy. */
     fun translate(text: String, beam: Int = 1, maxNewTokens: Int? = null): String {
         val src = tokenizer.encode(text)
-        val limit = maxNewTokens ?: minOf(MarianTokenizer.MAX_LENGTH, src.size * 2 + 10)
-        val ids = if (beam <= 1) greedy(src, limit) else beamSearch(src, beam, limit)
+        val limit = maxNewTokens ?: minOf(
+            MarianTokenizer.MAX_LENGTH,
+            src.size * 2 + 10,
+        )
+        val ids = if (beam <= 1) {
+            greedy(
+                src,
+                limit,
+            )
+        } else {
+            beamSearch(
+                src,
+                beam,
+                limit,
+            )
+        }
         return tokenizer.decode(ids)
     }
 
     private fun greedy(src: IntArray, limit: Int): IntArray {
         val out = ArrayList<Int>()
-        val mask = longTensor(LongArray(src.size) { 1 }, 1, src.size)
-        val inputIds = longTensor(LongArray(src.size) { src[it].toLong() }, 1, src.size)
-        encoder.run(mapOf("input_ids" to inputIds, "attention_mask" to mask)).use { enc ->
-            val hidden = enc.get(0) as OnnxTensor
-            val first = decoder.run(
+        val mask = longTensor(
+            LongArray(src.size) { 1 },
+            1,
+            src.size,
+        )
+        // every native tensor and result is closed on every path, including errors
+        val owned = ArrayList<AutoCloseable>().apply { add(mask) }
+        try {
+            val inputIds = longTensor(
+                LongArray(src.size) { src[it].toLong() },
+                1,
+                src.size,
+            )
+            owned += inputIds
+            val enc = encoder.run(
                 mapOf(
-                    "encoder_attention_mask" to mask,
-                    "input_ids" to longTensor(longArrayOf(START_ID), 1, 1),
-                    "encoder_hidden_states" to hidden,
+                    "input_ids" to inputIds,
+                    "attention_mask" to mask,
                 ),
             )
-            // cross-attention cache stays valid for every step; self-attention cache grows
+            owned += enc
+            val hidden = enc.get(0) as OnnxTensor
+            val first = longTensor(
+                longArrayOf(START_ID),
+                1,
+                1,
+            ).use { start ->
+                decoder.run(
+                    mapOf(
+                        "encoder_attention_mask" to mask,
+                        "input_ids" to start,
+                        "encoder_hidden_states" to hidden,
+                    ),
+                )
+            }
+            // the first result owns the cross-attention cache: kept until the end
+            owned += first
             val encoderPast = HashMap<String, OnnxTensor>()
             var decoderPast = HashMap<String, OnnxTensor>()
             for (name in decoderPresentNames) {
                 val t = first.get(name).get() as OnnxTensor
-                val pastName = name.replace("present.", "past_key_values.")
-                if (name.contains(".encoder.")) encoderPast[pastName] = t else decoderPast[pastName] = t
+                val pastName = name.replace(
+                    "present.",
+                    "past_key_values.",
+                )
+                if (name.contains(".encoder.")) {
+                    encoderPast[pastName] = t
+                } else {
+                    decoderPast[pastName] =
+                        t
+                }
             }
             var logits = lastLogits(first.get(0) as OnnxTensor)
-            val owned = ArrayList<OrtSession.Result>().apply { add(first) }
+            var previousStep: OrtSession.Result? = null
             try {
                 repeat(limit) {
                     val next = argmaxAllowed(logits)
-                    if (next == MarianTokenizer.EOS_ID || isDegenerate(out, next)) return out.toIntArray()
+                    if (next == MarianTokenizer.EOS_ID ||
+                        isDegenerate(
+                            out,
+                            next,
+                        )
+                    ) {
+                        return out.toIntArray()
+                    }
                     out += next
                     val inputs = HashMap<String, OnnxTensor>()
                     inputs["encoder_attention_mask"] = mask
-                    inputs["input_ids"] = longTensor(longArrayOf(next.toLong()), 1, 1)
                     inputs.putAll(encoderPast)
                     inputs.putAll(decoderPast)
-                    val r = decoderWithPast.run(inputs)
-                    inputs["input_ids"]?.close()
-                    // keep the first result (it owns the encoder cache); close older step results
-                    if (owned.size > 1) owned.removeAt(owned.size - 1).close()
-                    owned += r
+                    val r = longTensor(
+                        longArrayOf(next.toLong()),
+                        1,
+                        1,
+                    ).use { ids ->
+                        inputs["input_ids"] = ids
+                        decoderWithPast.run(inputs)
+                    }
+                    // the self-attention cache of the previous step is not needed anymore
+                    previousStep?.close()
+                    previousStep = r
                     val newPast = HashMap<String, OnnxTensor>()
                     for (name in decoderWithPast.outputNames) {
                         if (!name.startsWith("present.")) continue
-                        newPast[name.replace("present.", "past_key_values.")] = r.get(name).get() as OnnxTensor
+                        newPast[
+                            name.replace(
+                                "present.",
+                                "past_key_values.",
+                            ),
+                        ] =
+                            r.get(name).get() as OnnxTensor
                     }
                     decoderPast = newPast
                     logits = lastLogits(r.get(0) as OnnxTensor)
                 }
             } finally {
-                owned.forEach { it.close() }
-                mask.close()
-                inputIds.close()
+                previousStep?.close()
             }
+        } finally {
+            owned.asReversed().forEach { runCatching { it.close() } }
         }
         return out.toIntArray()
     }
 
     /** Beam search over the KV cache, with length-normalized scores. */
     private fun beamSearch(src: IntArray, width: Int, limit: Int): IntArray {
-        val mask1 = longTensor(LongArray(src.size) { 1 }, 1, src.size)
-        val ids1 = longTensor(LongArray(src.size) { src[it].toLong() }, 1, src.size)
+        val mask1 = longTensor(
+            LongArray(src.size) { 1 },
+            1,
+            src.size,
+        )
+        val ids1 = longTensor(
+            LongArray(src.size) { src[it].toLong() },
+            1,
+            src.size,
+        )
         val finished = ArrayList<Pair<IntArray, Float>>()
         try {
-            encoder.run(mapOf("input_ids" to ids1, "attention_mask" to mask1)).use { enc ->
+            encoder.run(
+                mapOf(
+                    "input_ids" to ids1,
+                    "attention_mask" to mask1,
+                ),
+            ).use { enc ->
                 val hidden = enc.get(0) as OnnxTensor
-                decoder.run(
-                    mapOf(
-                        "encoder_attention_mask" to mask1,
-                        "input_ids" to longTensor(longArrayOf(START_ID), 1, 1),
-                        "encoder_hidden_states" to hidden,
-                    ),
-                ).use { first ->
+                longTensor(
+                    longArrayOf(START_ID),
+                    1,
+                    1,
+                ).use { start ->
+                    decoder.run(
+                        mapOf(
+                            "encoder_attention_mask" to mask1,
+                            "input_ids" to start,
+                            "encoder_hidden_states" to hidden,
+                        ),
+                    )
+                }.use { first ->
                     val encKv = HashMap<String, Pair<FloatArray, LongArray>>()
                     var decKv = HashMap<String, Pair<FloatArray, LongArray>>()
                     for (name in decoderPresentNames) {
                         val t = first.get(name).get() as OnnxTensor
-                        val pastName = name.replace("present.", "past_key_values.")
-                        val arr = t.floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } }
+                        val pastName = name.replace(
+                            "present.",
+                            "past_key_values.",
+                        )
+                        val arr = t.floatBuffer.let { b ->
+                            FloatArray(b.remaining()).also { b.get(it) }
+                        }
                         val shape = t.info.shape
-                        if (name.contains(".encoder.")) encKv[pastName] = arr to shape else decKv[pastName] = arr to shape
+                        if (name.contains(".encoder.")) {
+                            encKv[pastName] = arr to shape
+                        } else {
+                            decKv[pastName] =
+                                arr to shape
+                        }
                     }
-                    var beams = listOf(Beam(intArrayOf(), 0f, 0))
+                    var beams = listOf(
+                        Beam(
+                            intArrayOf(),
+                            0f,
+                            0,
+                        ),
+                    )
                     var logits = arrayOf(logSoftmax(lastLogits(first.get(0) as OnnxTensor)))
                     for (step in 0 until limit) {
                         // expand
                         val candidates = ArrayList<Beam>()
                         for ((b, beam) in beams.withIndex()) {
                             val lp = logits[b]
-                            for (tok in topK(lp, width)) {
-                                candidates += Beam(beam.tokens + tok, beam.score + lp[tok], b)
+                            for (tok in topK(
+                                lp,
+                                width,
+                            )) {
+                                candidates += Beam(
+                                    beam.tokens + tok,
+                                    beam.score + lp[tok],
+                                    b,
+                                )
                             }
                         }
                         candidates.sortByDescending { it.score }
                         val next = ArrayList<Beam>()
                         for (c in candidates) {
                             val last = c.tokens.last()
-                            if (last == MarianTokenizer.EOS_ID || isDegenerate(c.tokens.dropLast(1), last)) {
-                                finished += c.tokens.dropLast(1).toIntArray() to c.score / c.tokens.size
+                            if (last == MarianTokenizer.EOS_ID ||
+                                isDegenerate(
+                                    c.tokens.dropLast(1),
+                                    last,
+                                )
+                            ) {
+                                finished +=
+                                    c.tokens.dropLast(1).toIntArray() to c.score / c.tokens.size
                             } else {
                                 next += c
                             }
@@ -142,32 +255,79 @@ class MarianTranslator private constructor(
                         if (next.isEmpty() || finished.size >= width) break
                         // reorder the self-attention cache by parent beam and run one step
                         val n = next.size
-                        decKv = HashMap(decKv.mapValues { (_, v) -> gather(v, next.map { it.parent }) })
+                        decKv = HashMap(
+                            decKv.mapValues { (_, v) ->
+                                gather(
+                                    v,
+                                    next.map { it.parent },
+                                )
+                            },
+                        )
                         val inputs = HashMap<String, OnnxTensor>()
-                        val maskN = longTensor(LongArray(n * src.size) { 1 }, n.toLong(), src.size)
-                        inputs["encoder_attention_mask"] = maskN
-                        inputs["input_ids"] = longTensor(LongArray(n) { next[it].tokens.last().toLong() }, n.toLong(), 1)
-                        encKv.forEach { (k, v) -> inputs[k] = floatTensor(tile(v, n)) }
-                        decKv.forEach { (k, v) -> inputs[k] = floatTensor(v) }
-                        decoderWithPast.run(inputs).use { r ->
+                        // inputs are closed on every path, also when creating one of them fails
+                        val result = try {
+                            inputs["encoder_attention_mask"] = longTensor(
+                                LongArray(n * src.size) { 1 },
+                                n.toLong(),
+                                src.size,
+                            )
+                            inputs["input_ids"] = longTensor(
+                                LongArray(n) {
+                                    next[it].tokens.last().toLong()
+                                },
+                                n.toLong(),
+                                1,
+                            )
+                            encKv.forEach { (k, v) ->
+                                inputs[k] = floatTensor(
+                                    tile(
+                                        v,
+                                        n,
+                                    ),
+                                )
+                            }
+                            decKv.forEach { (k, v) -> inputs[k] = floatTensor(v) }
+                            decoderWithPast.run(inputs)
+                        } finally {
+                            inputs.values.forEach { runCatching { it.close() } }
+                            inputs.clear()
+                        }
+                        result.use { r ->
                             val all = (r.get(0) as OnnxTensor)
                             val vocab = all.info.shape.last().toInt()
                             val flat = all.floatBuffer
                             logits = Array(n) { b ->
-                                FloatArray(vocab).also { row -> flat.position(b * vocab); flat.get(row) }.let(::logSoftmax)
+                                FloatArray(vocab).also { row ->
+                                    flat.position(b * vocab)
+                                    flat.get(row)
+                                }.let(::logSoftmax)
                             }
                             val updated = HashMap<String, Pair<FloatArray, LongArray>>()
                             for (name in decoderWithPast.outputNames) {
                                 if (!name.startsWith("present.")) continue
                                 val t = r.get(name).get() as OnnxTensor
-                                updated[name.replace("present.", "past_key_values.")] =
-                                    t.floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } } to t.info.shape
+                                updated[
+                                    name.replace(
+                                        "present.",
+                                        "past_key_values.",
+                                    ),
+                                ] =
+                                    t.floatBuffer.let { b ->
+                                        FloatArray(b.remaining()).also { b.get(it) }
+                                    } to
+                                    t.info.shape
                             }
                             decKv = updated
                         }
-                        inputs.values.forEach { it.close() }
                         beams = next.mapIndexed { i, b -> b.copy(parent = i) }
-                        if (step == limit - 1) beams.forEach { finished += it.tokens to it.score / it.tokens.size }
+                        if (step ==
+                            limit - 1
+                        ) {
+                            beams.forEach {
+                                finished +=
+                                    it.tokens to it.score / it.tokens.size
+                            }
+                        }
                     }
                 }
             }
@@ -180,22 +340,45 @@ class MarianTranslator private constructor(
 
     private data class Beam(val tokens: IntArray, val score: Float, val parent: Int)
 
-    private fun gather(v: Pair<FloatArray, LongArray>, parents: List<Int>): Pair<FloatArray, LongArray> {
+    private fun gather(
+        v: Pair<FloatArray, LongArray>,
+        parents: List<Int>,
+    ): Pair<FloatArray, LongArray> {
         val (data, shape) = v
         val per = data.size / shape[0].toInt()
         val out = FloatArray(per * parents.size)
-        parents.forEachIndexed { i, p -> System.arraycopy(data, p * per, out, i * per, per) }
+        parents.forEachIndexed { i, p ->
+            System.arraycopy(
+                data,
+                p * per,
+                out,
+                i * per,
+                per,
+            )
+        }
         return out to shape.copyOf().also { it[0] = parents.size.toLong() }
     }
 
-    private fun tile(v: Pair<FloatArray, LongArray>, n: Int): Pair<FloatArray, LongArray> =
-        gather(v, List(n) { 0 })
+    private fun tile(v: Pair<FloatArray, LongArray>, n: Int): Pair<FloatArray, LongArray> = gather(
+        v,
+        List(n) { 0 },
+    )
 
-    private fun floatTensor(v: Pair<FloatArray, LongArray>): OnnxTensor =
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(v.first), v.second)
+    private fun floatTensor(v: Pair<FloatArray, LongArray>): OnnxTensor = OnnxTensor.createTensor(
+        env,
+        FloatBuffer.wrap(v.first),
+        v.second,
+    )
 
     private fun longTensor(values: LongArray, d0: Long, d1: Int): OnnxTensor =
-        OnnxTensor.createTensor(env, LongBuffer.wrap(values), longArrayOf(d0, d1.toLong()))
+        OnnxTensor.createTensor(
+            env,
+            LongBuffer.wrap(values),
+            longArrayOf(
+                d0,
+                d1.toLong(),
+            ),
+        )
 
     private fun lastLogits(t: OnnxTensor): FloatArray {
         val shape = t.info.shape // [1, seq, vocab]
@@ -226,7 +409,10 @@ class MarianTranslator private constructor(
             if (i == MarianTokenizer.PAD_ID) continue
             if (idx.size < k || lp[i] > lp[idx.last()]) {
                 val pos = idx.indexOfFirst { lp[i] > lp[it] }.let { if (it < 0) idx.size else it }
-                idx.add(pos, i)
+                idx.add(
+                    pos,
+                    i,
+                )
                 if (idx.size > k) idx.removeAt(idx.size - 1)
             }
         }
@@ -246,7 +432,11 @@ class MarianTranslator private constructor(
     private fun isDegenerate(out: List<Int>, next: Int): Boolean {
         if (out.size >= 3 && out.takeLast(3).all { it == next }) return true
         if (out.size >= 5) {
-            val tri = listOf(out[out.size - 2], out[out.size - 1], next)
+            val tri = listOf(
+                out[out.size - 2],
+                out[out.size - 1],
+                next,
+            )
             val text = out.windowed(3).dropLast(1)
             if (text.count { it == tri } >= 2) return true
         }
@@ -268,18 +458,40 @@ class MarianTranslator private constructor(
          */
         fun load(dir: File, threads: Int = 2): MarianTranslator {
             val env = OrtEnvironment.getEnvironment()
-            fun session(name: String): OrtSession = env.createSession(
-                File(dir, name).absolutePath,
-                OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(threads)
-                    setInterOpNumThreads(1)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                },
-            )
-            val encoder = session(ENCODER)
-            val decoder = session(DECODER)
-            val decoderWithPast = session(DECODER_WITH_PAST)
-            return MarianTranslator(env, encoder, decoder, decoderWithPast, MarianTokenizer.load(File(dir, TOKENIZER)))
+            fun session(name: String): OrtSession = OrtSession.SessionOptions().use { options ->
+                options.setIntraOpNumThreads(threads)
+                options.setInterOpNumThreads(1)
+                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                env.createSession(
+                    File(
+                        dir,
+                        name,
+                    ).absolutePath,
+                    options,
+                )
+            }
+            // a failed load must not leak the graphs already loaded (tens of MB of native memory)
+            val opened = ArrayList<OrtSession>(3)
+            try {
+                val encoder = session(ENCODER).also { opened += it }
+                val decoder = session(DECODER).also { opened += it }
+                val decoderWithPast = session(DECODER_WITH_PAST).also { opened += it }
+                return MarianTranslator(
+                    env,
+                    encoder,
+                    decoder,
+                    decoderWithPast,
+                    MarianTokenizer.load(
+                        File(
+                            dir,
+                            TOKENIZER,
+                        ),
+                    ),
+                )
+            } catch (t: Throwable) {
+                opened.forEach { runCatching { it.close() } }
+                throw t
+            }
         }
 
         const val ENCODER = "encoder_model_quantized.onnx"

@@ -22,7 +22,15 @@ class PcmRingBuffer(val capacity: Int) {
     private val lock = ReentrantLock()
     private val dataAvailable = lock.newCondition()
 
-    fun clear() = lock.withLock { writeIndex = 0 }
+    /** Incremented by every [clear]: tells a reader whether indices still mean the same audio. */
+    @Volatile
+    var clearCount: Int = 0
+        private set
+
+    fun clear() = lock.withLock {
+        writeIndex = 0
+        clearCount++
+    }
 
     fun write(src: FloatArray, offset: Int, count: Int) {
         lock.withLock {
@@ -37,8 +45,17 @@ class PcmRingBuffer(val capacity: Int) {
             }
             while (remaining > 0) {
                 val pos = (writeIndex % capacity).toInt()
-                val n = minOf(remaining, capacity - pos)
-                System.arraycopy(src, srcPos, data, pos, n)
+                val n = minOf(
+                    remaining,
+                    capacity - pos,
+                )
+                System.arraycopy(
+                    src,
+                    srcPos,
+                    data,
+                    pos,
+                    n,
+                )
                 srcPos += n
                 remaining -= n
                 writeIndex += n
@@ -54,26 +71,51 @@ class PcmRingBuffer(val capacity: Int) {
      */
     fun read(from: Long, dst: FloatArray, maxCount: Int = dst.size): ReadResult = lock.withLock {
         val oldest = (writeIndex - capacity).coerceAtLeast(0)
-        val start = maxOf(from, oldest)
-        val count = minOf(maxCount.toLong(), writeIndex - start).toInt().coerceAtLeast(0)
+        val start = maxOf(
+            from,
+            oldest,
+        )
+        val count = minOf(
+            maxCount.toLong(),
+            writeIndex - start,
+        ).toInt().coerceAtLeast(0)
         var copied = 0
         while (copied < count) {
             val pos = ((start + copied) % capacity).toInt()
-            val n = minOf(count - copied, capacity - pos)
-            System.arraycopy(data, pos, dst, copied, n)
+            val n = minOf(
+                count - copied,
+                capacity - pos,
+            )
+            System.arraycopy(
+                data,
+                pos,
+                dst,
+                copied,
+                n,
+            )
             copied += n
         }
-        ReadResult(start, count)
+        ReadResult(
+            start,
+            count,
+            clearCount,
+        )
     }
 
     /** Waits up to [timeoutMs] for samples past [index]; returns true if available. */
     fun awaitData(index: Long, timeoutMs: Long): Boolean = lock.withLock {
-        if (writeIndex <= index) dataAvailable.await(timeoutMs, TimeUnit.MILLISECONDS)
+        if (writeIndex <= index) {
+            dataAvailable.await(
+                timeoutMs,
+                TimeUnit.MILLISECONDS,
+            )
+        }
         writeIndex > index
     }
 
     /** Wakes up a reader blocked in [awaitData] (e.g. on discontinuity or shutdown). */
     fun wakeUp() = lock.withLock { dataAvailable.signalAll() }
 
-    data class ReadResult(val startIndex: Long, val count: Int)
+    /** [clearCount]: the buffer's [clearCount] when the samples were read. */
+    data class ReadResult(val startIndex: Long, val count: Int, val clearCount: Int = 0)
 }

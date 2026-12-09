@@ -1,5 +1,6 @@
 package dev.anilbeesetti.nextplayer.settings.screens.subtitle
 
+import android.net.Uri
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
@@ -37,6 +38,7 @@ class SubtitlePreferencesViewModel(
         refreshLiveCaptionsModels()
         viewModelScope.launch {
             preferencesRepository.playerPreferences.collect { preferences ->
+                liveCaptionsController.setModelMirror(preferences.liveCaptionsModelMirror)
                 stateInternal.update { currentState ->
                     currentState.copy(preferences = preferences)
                 }
@@ -99,10 +101,42 @@ class SubtitlePreferencesViewModel(
                 it.copy(liveCaptionsOffsetY = action.value)
             }
 
-            is SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels -> viewModelScope.launch(Dispatchers.IO) {
+            is SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels -> viewModelScope.launch(
+                Dispatchers.IO,
+            ) {
                 liveCaptionsController.deleteModels()
                 refreshLiveCaptionsModels()
             }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsModelMirror -> updatePreferences {
+                it.copy(liveCaptionsModelMirror = action.value.trim())
+            }
+
+            is SubtitlePreferencesUiEvent.ImportLiveCaptionsModels -> importModels(action.treeUri)
+        }
+    }
+
+    private fun importModels(treeUri: Uri) {
+        stateInternal.update { it.copy(liveCaptionsImport = LiveCaptionsImportState.Running) }
+        viewModelScope.launch {
+            val state = runCatching { liveCaptionsController.importModels(treeUri) }.fold(
+                onSuccess = {
+                    LiveCaptionsImportState.Done(
+                        imported = it.imported.size,
+                        failed = it.failed,
+                        stillMissing = it.stillMissing,
+                    )
+                },
+                onFailure = {
+                    LiveCaptionsImportState.Done(
+                        0,
+                        listOf(it.message.orEmpty()),
+                        -1,
+                    )
+                },
+            )
+            stateInternal.update { it.copy(liveCaptionsImport = state) }
+            refreshLiveCaptionsModels()
         }
     }
 
@@ -114,7 +148,12 @@ class SubtitlePreferencesViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val missing = liveCaptionsController.missingDownloadBytes()
             val total = liveCaptionsController.totalDownloadBytes
-            stateInternal.update { it.copy(liveCaptionsMissingBytes = missing, liveCaptionsTotalBytes = total) }
+            stateInternal.update {
+                it.copy(
+                    liveCaptionsMissingBytes = missing,
+                    liveCaptionsTotalBytes = total,
+                )
+            }
         }
     }
 
@@ -193,7 +232,16 @@ data class SubtitlePreferencesUiState(
     val preferences: PlayerPreferences = PlayerPreferences(),
     val liveCaptionsMissingBytes: Long = 0,
     val liveCaptionsTotalBytes: Long = 0,
+    val liveCaptionsImport: LiveCaptionsImportState? = null,
 )
+
+sealed interface LiveCaptionsImportState {
+    data object Running : LiveCaptionsImportState
+
+    /** [stillMissing]: models still not installed afterwards (-1: the folder could not be read). */
+    data class Done(val imported: Int, val failed: List<String>, val stillMissing: Int) :
+        LiveCaptionsImportState
+}
 
 sealed interface SubtitlePreferenceDialog {
     data object SubtitleLanguageDialog : SubtitlePreferenceDialog
@@ -201,6 +249,7 @@ sealed interface SubtitlePreferenceDialog {
     data object SubtitleEncodingDialog : SubtitlePreferenceDialog
     data object LiveCaptionsModeDialog : SubtitlePreferenceDialog
     data object LiveCaptionsColorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsMirrorDialog : SubtitlePreferenceDialog
 }
 
 sealed interface SubtitlePreferencesUiEvent {
@@ -217,10 +266,13 @@ sealed interface SubtitlePreferencesUiEvent {
     data object ToggleUseSystemCaptionStyle : SubtitlePreferencesUiEvent
     data object ResetSubtitlePosition : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptions : SubtitlePreferencesUiEvent
-    data class UpdateLiveCaptionsDisplayMode(val value: LiveCaptionsDisplayMode) : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsDisplayMode(val value: LiveCaptionsDisplayMode) :
+        SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsTextSize(val value: Int) : SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsTextColor(val value: Int) : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptionsBackground : SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsOffset(val value: Float) : SubtitlePreferencesUiEvent
     data object DeleteLiveCaptionsModels : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsModelMirror(val value: String) : SubtitlePreferencesUiEvent
+    data class ImportLiveCaptionsModels(val treeUri: Uri) : SubtitlePreferencesUiEvent
 }

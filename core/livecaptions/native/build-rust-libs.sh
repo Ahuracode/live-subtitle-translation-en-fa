@@ -8,6 +8,8 @@
 # Static libraries need no linker, so the NDK is only needed later by Gradle's CMake build.
 #
 # Usage: core/livecaptions/native/build-rust-libs.sh [abi ...]   (default: arm64-v8a x86_64)
+#   abi "host" builds for the machine itself into native/out/host (for the JVM host tests:
+#   then build the JNI bridges with CMake, -DTINY_ABI=host, see .github/workflows).
 set -euo pipefail
 
 TINYASR_REPO=https://github.com/dkaraush/tinyasr.git
@@ -34,6 +36,7 @@ triple() {
   case "$1" in
     arm64-v8a) echo aarch64-linux-android ;;
     x86_64) echo x86_64-linux-android ;;
+    host) echo "" ;;
     *) echo "unsupported ABI: $1 (tinyasr supports arm64-v8a and x86_64)" >&2; exit 1 ;;
   esac
 }
@@ -45,11 +48,17 @@ cp "$third_party/tinyasr/include/tinyasr.h" "$third_party/tinylid/include/tinyli
 
 for abi in "${abis[@]}"; do
   t="$(triple "$abi")"
+  target=()
+  rel="release"
+  if [ -n "$t" ]; then
+    target=(--target "$t")
+    rel="$t/release"
+  fi
   mkdir -p "$out/$abi"
-  (cd "$third_party/tinyasr" && cargo build --release --features c-api --target "$t")
-  cp "$third_party/tinyasr/target/$t/release/libtinyasr.a" "$out/$abi/"
+  (cd "$third_party/tinyasr" && cargo build --release --features c-api "${target[@]}")
+  cp "$third_party/tinyasr/target/$rel/libtinyasr.a" "$out/$abi/"
   (cd "$third_party/tinylid" && cargo rustc --release --no-default-features --features c-api --lib \
-      --crate-type staticlib --target "$t")
-  cp "$third_party/tinylid/target/$t/release/libtinylid.a" "$out/$abi/"
+      --crate-type staticlib "${target[@]}")
+  cp "$third_party/tinylid/target/$rel/libtinylid.a" "$out/$abi/"
   echo "built $abi"
 done

@@ -20,14 +20,22 @@ object WordDeduplicator {
     fun dedupe(previous: List<CaptionWord>, incoming: List<CaptionWord>): List<CaptionWord> {
         if (previous.isEmpty() || incoming.isEmpty()) return incoming
         val boundary = previous.last().endMs
-        val afterTime = incoming.dropWhile { w -> (w.startMs + w.endMs) / 2 < boundary - TIME_TOLERANCE_MS }
+        val afterTime = incoming.dropWhile { w ->
+            (w.startMs + w.endMs) / 2 <
+                boundary - TIME_TOLERANCE_MS
+        }
         if (afterTime.isEmpty()) return afterTime
         if (afterTime.first().startMs > boundary + TEXT_OVERLAP_WINDOW_MS) return afterTime
 
         val prevNorm = previous.takeLast(MAX_TEXT_OVERLAP_WORDS).map { normalizeWord(it.text) }
         val newNorm = afterTime.take(MAX_TEXT_OVERLAP_WORDS).map { normalizeWord(it.text) }
-        for (k in minOf(prevNorm.size, newNorm.size) downTo 1) {
-            if (prevNorm.takeLast(k) == newNorm.take(k) && newNorm.take(k).any { it.isNotEmpty() }) {
+        for (k in minOf(
+            prevNorm.size,
+            newNorm.size,
+        ) downTo 1) {
+            if (prevNorm.takeLast(k) == newNorm.take(k) &&
+                newNorm.take(k).any { it.isNotEmpty() }
+            ) {
                 return afterTime.drop(k)
             }
         }

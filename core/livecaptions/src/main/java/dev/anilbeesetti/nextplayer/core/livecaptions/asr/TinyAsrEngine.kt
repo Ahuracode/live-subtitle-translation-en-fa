@@ -22,7 +22,13 @@ class TinyAsrEngine private constructor(private var handle: Long) : Closeable {
      */
     fun configureThreadsForCurrentThread(maxThreads: Int = 2) {
         val big = TinyAsrNative.nativePinToBigCores()
-        TinyAsrNative.nativeSetThreads(handle, big.coerceIn(1, maxThreads))
+        TinyAsrNative.nativeSetThreads(
+            handle,
+            big.coerceIn(
+                1,
+                maxThreads,
+            ),
+        )
     }
 
     /**
@@ -31,9 +37,20 @@ class TinyAsrEngine private constructor(private var handle: Long) : Closeable {
      * @param beam beam width of full-context passes; 1 is greedy and cheapest.
      * @param lowCpu tinyasr's low-CPU mode (greedy mid-sentence refreshes, fewer re-decodes).
      */
-    fun newSession(languages: String?, startLanguage: String?, beam: Int, lowCpu: Boolean): AsrSession {
+    fun newSession(
+        languages: String?,
+        startLanguage: String?,
+        beam: Int,
+        lowCpu: Boolean,
+    ): AsrSession {
         check(handle != 0L) { "models released" }
-        val s = TinyAsrNative.nativeSessionNew(handle, languages, startLanguage, beam, lowCpu)
+        val s = TinyAsrNative.nativeSessionNew(
+            handle,
+            languages,
+            startLanguage,
+            beam,
+            lowCpu,
+        )
         check(s != 0L) { "tinyasr_session_new failed" }
         return AsrSession(s)
     }
@@ -46,13 +63,36 @@ class TinyAsrEngine private constructor(private var handle: Long) : Closeable {
     }
 
     class AsrSession internal constructor(private var handle: Long) : Closeable {
-        fun push(pcm: FloatArray, offset: Int, count: Int): List<AsrEvent> =
-            if (handle == 0L) emptyList() else AsrEventParser.parse(TinyAsrNative.nativeSessionPush(handle, pcm, offset, count))
+        fun push(pcm: FloatArray, offset: Int, count: Int): List<AsrEvent> = if (handle ==
+            0L
+        ) {
+            emptyList()
+        } else {
+            AsrEventParser.parse(
+                TinyAsrNative.nativeSessionPush(
+                    handle,
+                    pcm,
+                    offset,
+                    count,
+                ),
+            )
+        }
 
-        fun finish(): List<AsrEvent> =
-            if (handle == 0L) emptyList() else AsrEventParser.parse(TinyAsrNative.nativeSessionFinish(handle))
+        fun finish(): List<AsrEvent> = if (handle ==
+            0L
+        ) {
+            emptyList()
+        } else {
+            AsrEventParser.parse(TinyAsrNative.nativeSessionFinish(handle))
+        }
 
-        val language: String? get() = if (handle == 0L) null else TinyAsrNative.nativeSessionLang(handle)
+        val language: String? get() = if (handle ==
+            0L
+        ) {
+            null
+        } else {
+            TinyAsrNative.nativeSessionLang(handle)
+        }
 
         override fun close() {
             if (handle != 0L) {
@@ -66,7 +106,12 @@ class TinyAsrEngine private constructor(private var handle: Long) : Closeable {
         /** Loads the models, or throws with the reason (missing native library, bad file...). */
         fun load(asrModel: File, vadModel: File): TinyAsrEngine {
             check(NativeLibraries.loadAsr()) { "livecaptions_asr native library unavailable" }
-            return TinyAsrEngine(TinyAsrNative.nativeLoad(asrModel.absolutePath, vadModel.absolutePath))
+            return TinyAsrEngine(
+                TinyAsrNative.nativeLoad(
+                    asrModel.absolutePath,
+                    vadModel.absolutePath,
+                ),
+            )
         }
     }
 }

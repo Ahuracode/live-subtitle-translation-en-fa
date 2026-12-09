@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,19 +93,43 @@ fun LiveCaptionsOverlay(
         )
     }
 
-    val segment = CaptionTimeline.visibleAt(snapshot, positionMs)
+    val segment = CaptionTimeline.visibleAt(
+        snapshot,
+        positionMs,
+    )
     BoxWithConstraints(modifier) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = maxHeight * style.offsetY.coerceIn(0f, 0.8f))
+                .padding(
+                    bottom = maxHeight * style.offsetY.coerceIn(
+                        0f,
+                        0.8f,
+                    ),
+                )
                 .padding(horizontal = 12.dp)
                 .widthIn(max = maxWidth * 0.92f),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            statusText(status)?.let { StatusChip(it) }
-            if (segment != null) CaptionLines(segment, style)
+            statusText(status)?.let { text ->
+                StatusChip(
+                    text = text,
+                    // a download can take a while: let the user stop it from the player
+                    actionLabel = if (status is LiveCaptionsStatus.Downloading) {
+                        stringResource(R.string.live_captions_cancel_download)
+                    } else {
+                        null
+                    },
+                    onAction = controller::cancelDownload,
+                )
+            }
+            if (segment != null) {
+                CaptionLines(
+                    segment,
+                    style,
+                )
+            }
         }
     }
 }
@@ -111,52 +138,146 @@ fun LiveCaptionsOverlay(
 private fun statusText(status: LiveCaptionsStatus): String? = when (status) {
     is LiveCaptionsStatus.Downloading -> stringResource(
         R.string.live_captions_downloading,
-        if (status.totalBytes > 0) (status.downloadedBytes * 100 / status.totalBytes).toInt() else 0,
+        if (status.totalBytes >
+            0
+        ) {
+            (status.downloadedBytes * 100 / status.totalBytes).toInt()
+        } else {
+            0
+        },
     )
+
     LiveCaptionsStatus.Loading -> stringResource(R.string.live_captions_loading)
+
     is LiveCaptionsStatus.Error -> when (status.reason) {
-        LiveCaptionsStatus.Reason.NATIVE_LIBRARY_MISSING -> stringResource(R.string.live_captions_error_unsupported)
-        LiveCaptionsStatus.Reason.DOWNLOAD_FAILED -> stringResource(R.string.live_captions_error_download)
-        LiveCaptionsStatus.Reason.INTEGRITY_CHECK_FAILED -> stringResource(R.string.live_captions_error_integrity)
+        LiveCaptionsStatus.Reason.NATIVE_LIBRARY_MISSING -> stringResource(
+            R.string.live_captions_error_unsupported,
+        )
+
+        LiveCaptionsStatus.Reason.DOWNLOAD_FAILED -> stringResource(
+            R.string.live_captions_error_download,
+        )
+
+        LiveCaptionsStatus.Reason.INTEGRITY_CHECK_FAILED -> stringResource(
+            R.string.live_captions_error_integrity,
+        )
+
+        LiveCaptionsStatus.Reason.RUNTIME_FAILED -> stringResource(
+            R.string.live_captions_error_runtime,
+        )
+
+        LiveCaptionsStatus.Reason.NOT_ENOUGH_SPACE -> stringResource(
+            R.string.live_captions_error_space,
+        )
+
+        LiveCaptionsStatus.Reason.AUDIO_UNAVAILABLE -> stringResource(
+            R.string.live_captions_error_audio,
+        )
+
+        LiveCaptionsStatus.Reason.IMPORT_FAILED -> stringResource(
+            R.string.live_captions_error_import,
+            status.detail.orEmpty(),
+        )
+
         else -> stringResource(R.string.live_captions_error_load)
     }
+
+    LiveCaptionsStatus.UnsupportedLanguage -> stringResource(
+        R.string.live_captions_language_unsupported,
+    )
+
     else -> null
 }
 
 @Composable
-private fun StatusChip(text: String) {
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = 12.sp,
+private fun StatusChip(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    )
+            .background(
+                Color.Black.copy(alpha = 0.55f),
+                RoundedCornerShape(12.dp),
+            )
+            .padding(
+                start = 10.dp,
+                end = if (actionLabel != null) 2.dp else 10.dp,
+                top = 4.dp,
+                bottom = 4.dp,
+            ),
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 12.sp,
+        )
+        if (actionLabel != null) {
+            TextButton(
+                onClick = onAction,
+                contentPadding = PaddingValues(
+                    horizontal = 8.dp,
+                    vertical = 0.dp,
+                ),
+                modifier = Modifier.heightIn(min = 32.dp),
+            ) {
+                Text(
+                    text = actionLabel,
+                    color = Color(0xFF8AB4F8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
 }
 
 /** The lines to show for [segment] in the chosen mode, each with its own direction. */
-internal fun captionLines(segment: SubtitleSegment, mode: LiveCaptionsDisplayMode): List<CaptionLine> {
+internal fun captionLines(
+    segment: SubtitleSegment,
+    mode: LiveCaptionsDisplayMode,
+): List<CaptionLine> {
     val original = segment.originalText
     val isPersian = segment.language == CaptionLanguage.PERSIAN
     val originalLine = if (isPersian) {
-        CaptionLine(PersianText.forDisplay(original), rtl = true, pending = !segment.isFinal)
+        CaptionLine(
+            PersianText.forDisplay(original),
+            rtl = true,
+            pending = !segment.isFinal,
+        )
     } else {
-        CaptionLine(original, rtl = false, pending = !segment.isFinal)
+        CaptionLine(
+            original,
+            rtl = false,
+            pending = !segment.isFinal,
+        )
     }
     val translation = segment.translatedText?.takeIf { it.isNotBlank() }
-        ?.let { CaptionLine(PersianText.forDisplay(it), rtl = true, pending = false) }
+        ?.let {
+            CaptionLine(
+                PersianText.forDisplay(it),
+                rtl = true,
+                pending = false,
+            )
+        }
     return when (mode) {
         LiveCaptionsDisplayMode.ORIGINAL -> listOf(originalLine)
+
         LiveCaptionsDisplayMode.PERSIAN -> when {
             isPersian -> listOf(originalLine)
+
             translation != null -> listOf(translation)
+
             // unknown language, or the translation was skipped: show what was said
-            segment.language == CaptionLanguage.UNKNOWN || segment.status == SegmentStatus.TRANSLATION_SKIPPED ->
+            segment.language == CaptionLanguage.UNKNOWN ||
+                segment.status == SegmentStatus.TRANSLATION_SKIPPED ->
                 listOf(originalLine)
+
             else -> emptyList() // English still being recognized / translated
         }
-        LiveCaptionsDisplayMode.DUAL -> listOfNotNull(originalLine, translation)
+
+        LiveCaptionsDisplayMode.DUAL -> listOfNotNull(
+            originalLine,
+            translation,
+        )
     }
 }
 
@@ -165,14 +286,23 @@ internal data class CaptionLine(val text: String, val rtl: Boolean, val pending:
 @Composable
 private fun CaptionLines(segment: SubtitleSegment, style: LiveCaptionsStyle) {
     val color = Color(style.textColor)
-    for (line in captionLines(segment, style.mode)) {
+    for (line in captionLines(
+        segment,
+        style.mode,
+    )) {
         val direction = if (line.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
         CompositionLocalProvider(LocalLayoutDirection provides direction) {
             Box(
                 modifier = if (style.background) {
                     Modifier
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .background(
+                            Color.Black.copy(alpha = 0.6f),
+                            RoundedCornerShape(6.dp),
+                        )
+                        .padding(
+                            horizontal = 8.dp,
+                            vertical = 2.dp,
+                        )
                 } else {
                     Modifier
                 },
@@ -185,7 +315,14 @@ private fun CaptionLines(segment: SubtitleSegment, style: LiveCaptionsStyle) {
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
                         textDirection = if (line.rtl) TextDirection.Rtl else TextDirection.Ltr,
-                        shadow = if (style.background) null else Shadow(Color.Black, blurRadius = 6f),
+                        shadow = if (style.background) {
+                            null
+                        } else {
+                            Shadow(
+                                Color.Black,
+                                blurRadius = 6f,
+                            )
+                        },
                     ),
                     maxLines = 3,
                 )
@@ -197,8 +334,12 @@ private fun CaptionLines(segment: SubtitleSegment, style: LiveCaptionsStyle) {
 @Composable
 private fun ModelDownloadDialog(missingBytes: Long, onDownload: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
-    fun groupBytes(g: ModelGroup) = ModelCatalog.ALL.filter { it.group == g }.sumOf { it.downloadBytes }
+    fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(
+        context,
+        bytes,
+    )
+    fun groupBytes(g: ModelGroup) =
+        ModelCatalog.ALL.filter { it.group == g }.sumOf { it.downloadBytes }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.live_captions_download_title)) },
@@ -213,7 +354,13 @@ private fun ModelDownloadDialog(missingBytes: Long, onDownload: () -> Unit, onDi
                 ),
             )
         },
-        confirmButton = { TextButton(onClick = onDownload) { Text(stringResource(R.string.live_captions_download)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.live_captions_not_now)) } },
+        confirmButton = {
+            TextButton(onClick = onDownload) {
+                Text(stringResource(R.string.live_captions_download))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.live_captions_not_now)) }
+        },
     )
 }

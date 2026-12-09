@@ -19,4 +19,11 @@ interface CaptionsAudioSink {
 
     /** The current stream reached its end (end of media item). */
     fun onStreamEnd()
+
+    /**
+     * The player's audio cannot be tapped: a PCM encoding the tap does not convert (it is then
+     * skipped by the pipeline). Passthrough, offload and tunneling skip the tap entirely and are
+     * noticed by the absence of audio while playing instead.
+     */
+    fun onCaptureUnsupported() {}
 }

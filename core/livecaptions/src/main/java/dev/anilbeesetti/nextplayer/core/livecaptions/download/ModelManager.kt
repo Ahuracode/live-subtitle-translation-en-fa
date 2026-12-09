@@ -3,6 +3,7 @@ package dev.anilbeesetti.nextplayer.core.livecaptions.download
 import dev.anilbeesetti.nextplayer.core.livecaptions.ModelFiles
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -16,25 +17,81 @@ import java.util.zip.GZIPInputStream
  * expected size and a marker records that its SHA-256 was verified; the full hash is not
  * recomputed on every start. Downloads resume after interruption (HTTP Range).
  *
+ * Models can come from the upstream hosts, from a mirror ([mirrorBaseUrl], for networks where
+ * those hosts are blocked) or from files the user copied to the device ([import]). Every source
+ * is checked against the same pinned SHA-256, so a mirror or a local file cannot change what is
+ * loaded.
+ *
  * Blocking API: call from a background thread / Dispatchers.IO.
  */
 class ModelManager(
     private val root: File,
     private val catalog: List<ModelFile> = ModelCatalog.ALL,
-    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val openConnection: (
+        URL,
+    ) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val usableSpace: (File) -> Long = { it.usableSpace },
 ) {
-    val modelsDir: File = File(root, "v${ModelCatalog.VERSION}")
+    val modelsDir: File = File(
+        root,
+        "v${ModelCatalog.VERSION}",
+    )
+
+    /**
+     * Base URL of a mirror that serves the files at [ModelFile.mirrorPath] (for example
+     * `https://example.org/models` → `https://example.org/models/en-fa.tzf.gz`). Null or blank:
+     * the upstream URLs of [ModelCatalog].
+     */
+    @Volatile
+    var mirrorBaseUrl: String? = null
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    @Volatile
+    private var aborted = false
+
+    /**
+     * Stops a download in progress from another thread: disconnects the connection, so a read
+     * blocked on the network returns at once instead of after the read timeout. Safe to call
+     * from the main thread. The partial file is kept and the next download resumes it (HTTP
+     * Range).
+     */
+    fun abortDownload() {
+        aborted = true
+        // closing a TLS connection may write to the network: never on the caller's (UI) thread
+        val connection = activeConnection ?: return
+        Thread(
+            { connection.disconnect() },
+            "livecaptions-download-abort",
+        ).start()
+    }
 
     fun modelFiles() = ModelFiles(
         asrModel = file(ModelCatalog.ASR),
         vadModel = file(ModelCatalog.VAD),
         lidModel = file(ModelCatalog.LID),
-        marianDir = File(modelsDir, "marian-en-fa"),
+        marianDir = File(
+            modelsDir,
+            "marian-en-fa",
+        ),
     )
 
-    fun file(model: ModelFile) = File(modelsDir, model.fileName)
+    fun file(model: ModelFile) = File(
+        modelsDir,
+        model.fileName,
+    )
 
-    private fun marker(model: ModelFile) = File(modelsDir, model.fileName + ".verified")
+    /** Where [model] is downloaded from, with the current [mirrorBaseUrl]. */
+    fun urlFor(model: ModelFile): String {
+        val mirror = mirrorBaseUrl?.trim()?.trimEnd('/')
+        return if (mirror.isNullOrEmpty()) model.url else "$mirror/${model.mirrorPath}"
+    }
+
+    private fun marker(model: ModelFile) = File(
+        modelsDir,
+        model.fileName + ".verified",
+    )
 
     fun isInstalled(model: ModelFile): Boolean {
         val f = file(model)
@@ -51,88 +108,219 @@ class ModelManager(
     val totalDownloadBytes: Long get() = catalog.sumOf { it.downloadBytes }
 
     /**
+     * Free storage the missing models need: what is still to download, every installed file,
+     * and room for one compressed download next to its decompressed copy (the .part is deleted
+     * right after decompressing).
+     */
+    fun requiredBytes(todo: List<ModelFile> = missing()): Long {
+        val toDownload = todo.sumOf { m ->
+            val part = partFile(m)
+            m.downloadBytes - (if (part.isFile) part.length().coerceAtMost(m.downloadBytes) else 0L)
+        }
+        val installed = todo.filter { it.gzip }.sumOf { it.installedBytes }
+        return toDownload + installed + SPACE_MARGIN_BYTES
+    }
+
+    /**
      * Downloads every missing model. [onProgress] gets (downloaded, total) bytes over all missing
-     * models. [isCancelled] is polled between buffers. Throws [IntegrityException] when a hash
-     * does not match (the bad file is deleted), [IOException] on network errors (the partial file
-     * is kept for resuming).
+     * models. [isCancelled] is polled between buffers. Throws [InsufficientSpaceException] before
+     * downloading when the storage is too full, [IntegrityException] when a hash does not match
+     * (the bad file is deleted), [IOException] on network errors (the partial file is kept for
+     * resuming).
      */
     fun downloadMissing(onProgress: (Long, Long) -> Unit, isCancelled: () -> Boolean = { false }) {
+        aborted = false
+        downloadMissingInternal(onProgress) { aborted || isCancelled() }
+    }
+
+    private fun downloadMissingInternal(
+        onProgress: (Long, Long) -> Unit,
+        isCancelled: () -> Boolean,
+    ) {
         deleteOldVersions()
         modelsDir.mkdirs()
         val todo = missing()
+        if (todo.isEmpty()) return
+        val needed = requiredBytes(todo)
+        val available = usableSpace(modelsDir)
+        if (available in 0 until needed) {
+            throw InsufficientSpaceException(
+                needed,
+                available,
+            )
+        }
         val total = todo.sumOf { it.downloadBytes }
         var done = 0L
         for (model in todo) {
             if (isCancelled()) throw InterruptedException("cancelled")
             val base = done
-            install(model, { n -> onProgress(base + n, total) }, isCancelled)
+            install(
+                model,
+                { n ->
+                    onProgress(
+                        base + n,
+                        total,
+                    )
+                },
+                isCancelled,
+            )
             done += model.downloadBytes
-            onProgress(done, total)
+            onProgress(
+                done,
+                total,
+            )
         }
     }
+
+    private fun partFile(model: ModelFile) = File(file(model).path + ".part")
 
     private fun install(model: ModelFile, onBytes: (Long) -> Unit, isCancelled: () -> Boolean) {
         val target = file(model)
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
-        download(model, part, onBytes, isCancelled)
-        val got = sha256(part)
-        if (got != model.downloadSha256) {
-            part.delete()
-            throw IntegrityException("${model.fileName}: SHA-256 $got, expected ${model.downloadSha256}")
+        val part = partFile(model)
+        download(
+            model,
+            part,
+            onBytes,
+            isCancelled,
+        )
+        installFrom(
+            model,
+            part,
+            compressed = model.gzip,
+        )
+    }
+
+    /**
+     * Verifies [source] (the download as published when [compressed], else the installed form),
+     * decompresses it if needed and moves it into place. [source] is consumed (deleted or moved).
+     */
+    private fun installFrom(model: ModelFile, source: File, compressed: Boolean) {
+        val target = file(model)
+        target.parentFile?.mkdirs()
+        val expected = if (compressed) model.downloadSha256 else model.installedSha256
+        val got = sha256(source)
+        if (got != expected) {
+            source.delete()
+            throw IntegrityException("${model.fileName}: SHA-256 $got, expected $expected")
         }
         val tmp = File(target.path + ".tmp")
-        if (model.gzip) {
-            GZIPInputStream(FileInputStream(part), 1 shl 16).use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 16) } }
-            part.delete()
+        if (compressed && model.gzip) {
+            try {
+                GZIPInputStream(
+                    FileInputStream(source),
+                    BUFFER,
+                ).use { input ->
+                    tmp.outputStream().use {
+                        input.copyTo(
+                            it,
+                            BUFFER,
+                        )
+                    }
+                }
+            } finally {
+                // never keep both copies longer than needed
+                source.delete()
+            }
             val installed = sha256(tmp)
             if (installed != model.installedSha256 || tmp.length() != model.installedBytes) {
                 tmp.delete()
-                throw IntegrityException("${model.fileName}: decompressed SHA-256 $installed, expected ${model.installedSha256}")
+                throw IntegrityException(
+                    "${model.fileName}: decompressed SHA-256 $installed, expected ${model.installedSha256}",
+                )
             }
-        } else if (!part.renameTo(tmp)) {
-            throw IOException("rename failed: $part")
+        } else if (!source.renameTo(tmp)) {
+            source.copyTo(
+                tmp,
+                overwrite = true,
+            )
+            source.delete()
         }
         if (target.exists()) target.delete()
         if (!tmp.renameTo(target)) throw IOException("rename failed: $target")
         marker(model).writeText(model.installedSha256)
     }
 
-    private fun download(model: ModelFile, part: File, onBytes: (Long) -> Unit, isCancelled: () -> Boolean) {
+    private fun download(
+        model: ModelFile,
+        part: File,
+        onBytes: (Long) -> Unit,
+        isCancelled: () -> Boolean,
+    ) {
         var existing = if (part.isFile) part.length() else 0L
         if (existing > model.downloadBytes) {
             part.delete()
             existing = 0
         }
         if (existing == model.downloadBytes) return
-        val connection = openConnection(URL(model.url)).apply {
+        val url = urlFor(model)
+        val connection = openConnection(URL(url)).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+            if (existing > 0) {
+                setRequestProperty(
+                    "Range",
+                    "bytes=$existing-",
+                )
+            }
         }
+        activeConnection = connection
         try {
+            if (isCancelled()) throw InterruptedException("cancelled")
             val code = connection.responseCode
             val append = code == HttpURLConnection.HTTP_PARTIAL && existing > 0
-            if (code != HttpURLConnection.HTTP_OK && !append) throw IOException("HTTP $code for ${model.url}")
+            if (code != HttpURLConnection.HTTP_OK &&
+                !append
+            ) {
+                throw IOException("HTTP $code for $url")
+            }
             if (!append) existing = 0
             onBytes(existing)
-            connection.inputStream.use { input -> copy(input, part, append, existing, onBytes, isCancelled) }
+            connection.inputStream.use { input ->
+                copy(
+                    input,
+                    part,
+                    append,
+                    existing,
+                    onBytes,
+                    isCancelled,
+                )
+            }
+        } catch (e: IOException) {
+            // a disconnect by abortDownload() surfaces as an IOException: it is a cancellation
+            if (isCancelled()) throw InterruptedException("cancelled")
+            throw e
         } finally {
+            activeConnection = null
             connection.disconnect()
         }
     }
 
-    private fun copy(input: InputStream, part: File, append: Boolean, start: Long, onBytes: (Long) -> Unit, isCancelled: () -> Boolean) {
-        java.io.FileOutputStream(part, append).use { out ->
-            val buf = ByteArray(1 shl 16)
+    private fun copy(
+        input: InputStream,
+        part: File,
+        append: Boolean,
+        start: Long,
+        onBytes: (Long) -> Unit,
+        isCancelled: () -> Boolean,
+    ) {
+        FileOutputStream(
+            part,
+            append,
+        ).use { out ->
+            val buf = ByteArray(BUFFER)
             var total = start
             var lastReport = 0L
             while (true) {
                 if (isCancelled()) throw InterruptedException("cancelled")
                 val n = input.read(buf)
                 if (n < 0) break
-                out.write(buf, 0, n)
+                out.write(
+                    buf,
+                    0,
+                    n,
+                )
                 total += n
                 if (total - lastReport >= 256 * 1024) {
                     onBytes(total)
@@ -142,26 +330,96 @@ class ModelManager(
         }
     }
 
+    /** A file the user picked on the device, for [import]. */
+    class ImportCandidate(val name: String, val open: () -> InputStream)
+
+    data class ImportResult(
+        val imported: List<String>,
+        val failed: List<String>,
+        val stillMissing: Int,
+    )
+
+    /**
+     * Installs models from files the user copied to the device (for example downloaded on
+     * another network). A file is matched by name: the installed name (`en-fa.tzf`,
+     * `encoder_model_quantized.onnx`, ...) or, for compressed models, the published `.gz` name.
+     * Each one must match the pinned SHA-256; files that do not are reported in
+     * [ImportResult.failed] and nothing of them is kept. Unknown files are ignored.
+     */
+    fun import(candidates: List<ImportCandidate>): ImportResult {
+        deleteOldVersions()
+        modelsDir.mkdirs()
+        val imported = ArrayList<String>()
+        val failed = ArrayList<String>()
+        for (model in catalog) {
+            if (isInstalled(model)) continue
+            val baseName = model.fileName.substringAfterLast('/')
+            val match = candidates.firstOrNull { it.name == baseName }?.let { it to false }
+                ?: candidates.takeIf { model.gzip }
+                    ?.firstOrNull { it.name == "$baseName.gz" }?.let { it to true }
+                ?: continue
+            val (candidate, compressed) = match
+            val staging = File(file(model).path + ".import")
+            try {
+                staging.parentFile?.mkdirs()
+                candidate.open().use { input ->
+                    staging.outputStream().use {
+                        input.copyTo(
+                            it,
+                            BUFFER,
+                        )
+                    }
+                }
+                installFrom(
+                    model,
+                    staging,
+                    compressed,
+                )
+                imported += candidate.name
+            } catch (e: IOException) {
+                staging.delete()
+                failed += candidate.name
+            }
+        }
+        return ImportResult(
+            imported,
+            failed,
+            missing().size,
+        )
+    }
+
     /** Removes downloaded models (all versions). */
     fun deleteAll() {
         root.deleteRecursively()
     }
 
     private fun deleteOldVersions() {
-        root.listFiles()?.filter { it.isDirectory && it.name != modelsDir.name }?.forEach { it.deleteRecursively() }
+        root.listFiles()?.filter {
+            it.isDirectory && it.name != modelsDir.name
+        }?.forEach { it.deleteRecursively() }
     }
 
-    class IntegrityException(message: String) : IOException(message)
+    open class IntegrityException(message: String) : IOException(message)
+
+    class InsufficientSpaceException(val neededBytes: Long, val availableBytes: Long) :
+        IOException("not enough storage: need $neededBytes bytes, $availableBytes available")
 
     companion object {
+        private const val BUFFER = 1 shl 16
+        private const val SPACE_MARGIN_BYTES = 32L * 1024 * 1024
+
         fun sha256(file: File): String {
             val md = MessageDigest.getInstance("SHA-256")
             FileInputStream(file).use { input ->
-                val buf = ByteArray(1 shl 16)
+                val buf = ByteArray(BUFFER)
                 while (true) {
                     val n = input.read(buf)
                     if (n < 0) break
-                    md.update(buf, 0, n)
+                    md.update(
+                        buf,
+                        0,
+                        n,
+                    )
                 }
             }
             return md.digest().joinToString("") { "%02x".format(it) }

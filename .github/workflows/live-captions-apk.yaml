@@ -76,3 +76,123 @@ jobs:
         with:
           name: build-reports
           path: '**/build/reports'
+
+  host-model-tests:
+    # Runs the live captions tests against the real models on the host JVM: tokenizer and
+    # Marian translation against the Python reference, model hashes, and (when audio fixtures
+    # are configured) the full recognition pipeline. Informational: it downloads ~160 MB of
+    # models from GitHub/Hugging Face, so a network hiccup must not fail the APK build.
+    name: Real-model host tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    env:
+      MODELS_DIR: ${{ github.workspace }}/.livecaptions/models
+      FIXTURES_DIR: ${{ github.workspace }}/.livecaptions/audio
+      HOST_LIBS: ${{ github.workspace }}/.livecaptions/hostlibs
+      JARS_DIR: ${{ github.workspace }}/.livecaptions/jars
+      # optional repository variable: URL of a .zip or .tar.gz with the test audio
+      # (jfk.wav, ls*.wav, fa*.wav, librispeech_refs.txt, fa_refs.txt, ...)
+      FIXTURES_URL: ${{ vars.LIVECAPTIONS_FIXTURES_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/livecaptions/native/third_party/*/target
+          key: rust-host-${{ runner.os }}-${{ hashFiles('core/livecaptions/native/build-rust-libs.sh') }}
+
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.livecaptions/models
+          key: livecaptions-models-${{ hashFiles('core/livecaptions/src/main/java/dev/anilbeesetti/nextplayer/core/livecaptions/download/ModelCatalog.kt') }}
+
+      - name: Download models (SHA-256 checked)
+        run: |
+          chmod +x core/livecaptions/tools/*.sh
+          core/livecaptions/tools/fetch-models.sh "$MODELS_DIR"
+
+      - name: Build host JNI libraries
+        run: |
+          core/livecaptions/native/build-rust-libs.sh host
+          cmake -S core/livecaptions/src/main/cpp -B "$RUNNER_TEMP/jni-build" \
+            -DCMAKE_BUILD_TYPE=Release -DTINY_ABI=host \
+            -DTINY_LIBS_DIR="$PWD/core/livecaptions/native/out" \
+            -DTINY_INCLUDE_DIR="$PWD/core/livecaptions/native/out/include"
+          cmake --build "$RUNNER_TEMP/jni-build" -j 2
+          mkdir -p "$HOST_LIBS"
+          cp "$RUNNER_TEMP"/jni-build/liblivecaptions_*.so "$HOST_LIBS/"
+          ls -la "$HOST_LIBS"
+
+      - name: Download test audio fixtures (optional)
+        run: |
+          if [ -z "$FIXTURES_URL" ]; then
+            echo "::notice::LIVECAPTIONS_FIXTURES_URL is not set: audio-dependent tests are skipped"
+            exit 0
+          fi
+          mkdir -p "$FIXTURES_DIR"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/fixtures" "$FIXTURES_URL"
+          case "$FIXTURES_URL" in
+            *.zip) unzip -q -o "$RUNNER_TEMP/fixtures" -d "$FIXTURES_DIR" ;;
+            *) tar -xf "$RUNNER_TEMP/fixtures" -C "$FIXTURES_DIR" ;;
+          esac
+          # accept archives with one top-level folder
+          inner="$(find "$FIXTURES_DIR" -name jfk.wav -o -name librispeech_refs.txt | head -n 1)"
+          if [ -n "$inner" ] && [ "$(dirname "$inner")" != "$FIXTURES_DIR" ]; then
+            mv "$(dirname "$inner")"/* "$FIXTURES_DIR"/
+          fi
+          ls "$FIXTURES_DIR"
+
+      - name: Fetch Kotlin compiler and test libraries
+        run: |
+          v() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" gradle/libs.versions.toml; }
+          KOTLIN="$(v kotlin)"; ORT="$(v onnxruntime)"; COR="$(v kotlinxCoroutines)"
+          SER="$(v kotlinxSerializationJson)"; JUNIT="$(v junit4)"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kotlinc.zip" \
+            "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN/kotlin-compiler-$KOTLIN.zip"
+          unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
+          mkdir -p "$JARS_DIR"
+          m=https://repo1.maven.org/maven2
+          for path in \
+            "junit/junit/$JUNIT/junit-$JUNIT.jar" \
+            "org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar" \
+            "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/$COR/kotlinx-coroutines-core-jvm-$COR.jar" \
+            "org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/$SER/kotlinx-serialization-core-jvm-$SER.jar" \
+            "org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/$SER/kotlinx-serialization-json-jvm-$SER.jar" \
+            "com/microsoft/onnxruntime/onnxruntime/$ORT/onnxruntime-$ORT.jar"; do
+            curl -fsSL --retry 3 -o "$JARS_DIR/$(basename "$path")" "$m/$path"
+          done
+          ls "$JARS_DIR"
+
+      - name: Run host tests with the real models
+        run: |
+          set -o pipefail
+          audio=()
+          [ -n "$FIXTURES_URL" ] && audio=(AUDIO_DIR="$FIXTURES_DIR")
+          env KOTLINC="$RUNNER_TEMP/kotlinc/bin/kotlinc" OUT_DIR="$RUNNER_TEMP/host-tests" \
+            NATIVE_DIR="$HOST_LIBS" "${audio[@]}" \
+            bash core/livecaptions/tools/run-host-tests.sh 2>&1 | tee "$RUNNER_TEMP/host-tests.log"
+          grep -E "^OK \(|^Tests run:" "$RUNNER_TEMP/host-tests.log"
+
+      - name: Upload host test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-captions-host-tests
+          path: ${{ runner.temp }}/host-tests.log
+          if-no-files-found: ignore

@@ -27,18 +27,30 @@ class MarianTokenizer(
     private val idToToken: Array<String> = Array(vocab.size) { "" }.also { arr ->
         vocab.forEach { (t, i) -> if (i in arr.indices) arr[i] = t }
     }
-    private val cache = object : LinkedHashMap<String, IntArray>(1024, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, IntArray>?) = size > 8192
+    private val cache = object : LinkedHashMap<String, IntArray>(
+        1024,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, IntArray>?) =
+            size > 8192
     }
 
     /** Source ids for [text], truncated to [maxLength] including the closing </s>. */
     fun encode(text: String, maxLength: Int = MAX_LENGTH): IntArray {
         val out = ArrayList<Int>()
         for (word in preTokenize(normalize(text))) {
-            val ids = synchronized(cache) { cache[word] } ?: bpe(word).also { synchronized(cache) { cache[word] = it } }
+            val ids =
+                synchronized(cache) { cache[word] }
+                    ?: bpe(word).also { synchronized(cache) { cache[word] = it } }
             ids.forEach { out += it }
         }
-        if (out.size > maxLength - 1) out.subList(maxLength - 1, out.size).clear()
+        if (out.size > maxLength - 1) {
+            out.subList(
+                maxLength - 1,
+                out.size,
+            ).clear()
+        }
         out += EOS_ID
         return out.toIntArray()
     }
@@ -49,29 +61,44 @@ class MarianTokenizer(
             if (id == PAD_ID || id == EOS_ID || id == UNK_ID) continue
             sb.append(idToToken.getOrElse(id) { "" })
         }
-        return sb.toString().replace(META, ' ').trim()
+        return sb.toString().replace(
+            META,
+            ' ',
+        ).trim()
     }
 
     internal fun normalize(text: String): String {
         val sb = StringBuilder(text.length)
-        for (c in Normalizer.normalize(text, Normalizer.Form.NFKC)) {
+        for (c in Normalizer.normalize(
+            text,
+            Normalizer.Form.NFKC,
+        )) {
             when {
                 c == '\t' || c == '\n' || c == '\r' || Character.isSpaceChar(c) -> sb.append(' ')
                 Character.isISOControl(c) || c == '\u200B' || c == '\uFEFF' -> Unit
                 else -> sb.append(c)
             }
         }
-        return sb.toString().trimEnd().replace(MULTI_SPACE, META.toString())
+        return sb.toString().trimEnd().replace(
+            MULTI_SPACE,
+            META.toString(),
+        )
     }
 
     internal fun preTokenize(text: String): List<String> {
         if (text.isEmpty()) return emptyList()
-        val replaced = META + text.replace(' ', META)
+        val replaced = META + text.replace(
+            ' ',
+            META,
+        )
         val words = ArrayList<String>()
         var start = 0
         for (i in 1 until replaced.length) {
             if (replaced[i] == META) {
-                words += replaced.substring(start, i)
+                words += replaced.substring(
+                    start,
+                    i,
+                )
                 start = i
             }
         }
@@ -85,7 +112,10 @@ class MarianTokenizer(
         while (i < word.length) {
             val cp = word.codePointAt(i)
             val n = Character.charCount(cp)
-            symbols += word.substring(i, i + n)
+            symbols += word.substring(
+                i,
+                i + n,
+            )
             i += n
         }
         while (symbols.size > 1) {
@@ -94,7 +124,12 @@ class MarianTokenizer(
             for (k in 0 until symbols.size - 1) {
                 val a = vocab[symbols[k]] ?: continue
                 val b = vocab[symbols[k + 1]] ?: continue
-                val rank = mergeRanks[pairKey(a, b)] ?: continue
+                val rank = mergeRanks[
+                    pairKey(
+                        a,
+                        b,
+                    ),
+                ] ?: continue
                 if (rank < bestRank) {
                     bestRank = rank
                     bestIndex = k
@@ -124,7 +159,8 @@ class MarianTokenizer(
         private const val META = '\u2581'
         private val MULTI_SPACE = Regex(" {2,}")
 
-        private fun pairKey(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xffffffffL)
+        private fun pairKey(a: Int, b: Int): Long =
+            (a.toLong() shl 32) or (b.toLong() and 0xffffffffL)
 
         /** Loads tokenizer_source.json (vocab and merges). */
         fun load(tokenizerJson: File): MarianTokenizer {
@@ -139,13 +175,28 @@ class MarianTokenizer(
             merges.forEachIndexed { rank, m ->
                 val (a, b) = when {
                     m is JsonArray -> m[0].jsonPrimitive.content to m[1].jsonPrimitive.content
-                    else -> m.jsonPrimitive.content.split(' ', limit = 2).let { it[0] to it[1] }
+
+                    else -> m.jsonPrimitive.content.split(
+                        ' ',
+                        limit = 2,
+                    ).let { it[0] to it[1] }
                 }
                 val ia = vocab[a]
                 val ib = vocab[b]
-                if (ia != null && ib != null) ranks.putIfAbsent(pairKey(ia, ib), rank)
+                if (ia != null && ib != null) {
+                    ranks.putIfAbsent(
+                        pairKey(
+                            ia,
+                            ib,
+                        ),
+                        rank,
+                    )
+                }
             }
-            return MarianTokenizer(vocab, ranks)
+            return MarianTokenizer(
+                vocab,
+                ranks,
+            )
         }
     }
 }

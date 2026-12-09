@@ -49,6 +49,20 @@ class SubtitleManager(private val maxSegments: Int = 400) {
         }
     }
 
+    /**
+     * Replaces the final segment with [segment]'s id, only if it is still there (a late
+     * translation or skip must not bring back a segment that a re-recognition, the size limit or
+     * a reset removed). Returns whether it was replaced.
+     */
+    fun replaceIfPresent(segment: SubtitleSegment): Boolean = synchronized(lock) {
+        if (segment.generation != generation) return false
+        val i = finals.indexOfFirst { it.id == segment.id }
+        if (i < 0) return false
+        finals[i] = segment
+        publish()
+        true
+    }
+
     /** Adds or replaces (same id) a final segment. Returns false when it was stale. */
     fun upsert(segment: SubtitleSegment): Boolean = synchronized(lock) {
         if (segment.generation != generation) return false
@@ -57,13 +71,35 @@ class SubtitleManager(private val maxSegments: Int = 400) {
             finals[i] = segment
         } else {
             // a new final replaces anything it overlaps from an earlier pass over the same audio
-            finals.removeAll { it.status != SegmentStatus.PARTIAL && overlapsMostly(it, segment) }
-            val pos = finals.indexOfFirst { it.startTimeMs > segment.startTimeMs }.let { if (it < 0) finals.size else it }
-            finals.add(pos, segment)
+            finals.removeAll {
+                it.status != SegmentStatus.PARTIAL && overlapsMostly(
+                    it,
+                    segment,
+                )
+            }
+            val pos = finals.indexOfFirst { it.startTimeMs > segment.startTimeMs }.let {
+                if (it <
+                    0
+                ) {
+                    finals.size
+                } else {
+                    it
+                }
+            }
+            finals.add(
+                pos,
+                segment,
+            )
             if (finals.size > maxSegments) finals.removeAt(0)
         }
         // the draft covered these words; it is replaced by the final
-        draft?.let { d -> if (d.startTimeMs <= segment.endTimeMs && d.endTimeMs <= segment.endTimeMs) draft = null }
+        draft?.let { d ->
+            if (d.startTimeMs <= segment.endTimeMs &&
+                d.endTimeMs <= segment.endTimeMs
+            ) {
+                draft = null
+            }
+        }
         publish()
         true
     }
@@ -71,12 +107,25 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     fun current(): CaptionSnapshot = _snapshot.value
 
     private fun publish() {
-        _snapshot.value = CaptionSnapshot(finals.toList(), draft, generation)
+        _snapshot.value = CaptionSnapshot(
+            finals.toList(),
+            draft,
+            generation,
+        )
     }
 
     private fun overlapsMostly(a: SubtitleSegment, b: SubtitleSegment): Boolean {
-        val overlap = minOf(a.endTimeMs, b.endTimeMs) - maxOf(a.startTimeMs, b.startTimeMs)
-        val shorter = minOf(a.endTimeMs - a.startTimeMs, b.endTimeMs - b.startTimeMs).coerceAtLeast(1)
+        val overlap = minOf(
+            a.endTimeMs,
+            b.endTimeMs,
+        ) - maxOf(
+            a.startTimeMs,
+            b.startTimeMs,
+        )
+        val shorter = minOf(
+            a.endTimeMs - a.startTimeMs,
+            b.endTimeMs - b.startTimeMs,
+        ).coerceAtLeast(1)
         return overlap * 2 > shorter
     }
 }
@@ -105,11 +154,17 @@ object CaptionTimeline {
         var best: SubtitleSegment? = null
         for (s in snapshot.finals) {
             if (s.startTimeMs - LEAD_MS > positionMs) break
-            val until = maxOf(s.endTimeMs, s.availableAtMs) + HOLD_MS
+            val until = maxOf(
+                s.endTimeMs,
+                s.availableAtMs,
+            ) + HOLD_MS
             if (positionMs <= until) best = s
         }
         if (draft != null && draft.startTimeMs - LEAD_MS <= positionMs &&
-            positionMs <= maxOf(draft.endTimeMs, draft.availableAtMs) + HOLD_MS &&
+            positionMs <= maxOf(
+                draft.endTimeMs,
+                draft.availableAtMs,
+            ) + HOLD_MS &&
             (best == null || draft.startTimeMs >= best.endTimeMs - LEAD_MS)
         ) {
             return draft

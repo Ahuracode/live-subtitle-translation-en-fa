@@ -10,9 +10,11 @@ package dev.anilbeesetti.nextplayer.core.livecaptions.download
  */
 object ModelCatalog {
     private const val TINYASR_COMMIT = "529f4b15dcef77c7f05787aa0f056b9a29fc5dc5"
-    private const val TINYASR = "https://raw.githubusercontent.com/dkaraush/tinyasr/$TINYASR_COMMIT/models"
+    private const val TINYASR =
+        "https://raw.githubusercontent.com/dkaraush/tinyasr/$TINYASR_COMMIT/models"
     private const val MARIAN_REVISION = "1939c8a2caa04fe269768e3831d739114792cbe5"
-    private const val MARIAN = "https://huggingface.co/omid1989ahmadi/marian-en-fa/resolve/$MARIAN_REVISION/onnx-int8"
+    private const val MARIAN =
+        "https://huggingface.co/omid1989ahmadi/marian-en-fa/resolve/$MARIAN_REVISION/onnx-int8"
 
     /** Bump when any model changes; old versions are deleted. */
     const val VERSION = 1
@@ -60,17 +62,33 @@ object ModelCatalog {
     )
 
     val MARIAN_FILES = listOf(
-        marian("encoder_model_quantized.onnx", 35_626_929, "62bc743a3db5b6d0e08e8ae3ad656ad6fa27b3937edec93fd0f723d1dd2681be"),
-        marian("decoder_model_quantized.onnx", 42_330_508, "ad147b8729fcd3bcc144d4c2bea7f73bb71ac406eedc593a978aa40fa9e05fd8"),
+        marian(
+            "encoder_model_quantized.onnx",
+            35_626_929,
+            "62bc743a3db5b6d0e08e8ae3ad656ad6fa27b3937edec93fd0f723d1dd2681be",
+        ),
+        marian(
+            "decoder_model_quantized.onnx",
+            42_330_508,
+            "ad147b8729fcd3bcc144d4c2bea7f73bb71ac406eedc593a978aa40fa9e05fd8",
+        ),
         marian(
             "decoder_with_past_model_quantized.onnx",
             39_118_564,
             "c6737d83d924b6e808d0129976666e891a4ae6ccbd8473c59a592de404054363",
         ),
-        marian("tokenizer_source.json", 4_293_790, "962190a69b7436df45b2a3eed0d78eec868a6e0e3e827ff3f4c93fc428730357"),
+        marian(
+            "tokenizer_source.json",
+            4_293_790,
+            "962190a69b7436df45b2a3eed0d78eec868a6e0e3e827ff3f4c93fc428730357",
+        ),
     )
 
-    val ALL: List<ModelFile> = listOf(ASR, VAD, LID) + MARIAN_FILES
+    val ALL: List<ModelFile> = listOf(
+        ASR,
+        VAD,
+        LID,
+    ) + MARIAN_FILES
 }
 
 enum class ModelGroup { SPEECH, LANGUAGE_ID, TRANSLATION }
@@ -86,4 +104,11 @@ data class ModelFile(
     val gzip: Boolean,
     val installedBytes: Long,
     val installedSha256: String,
-)
+) {
+    /**
+     * Path of the file as published, relative to a mirror's base URL: the same layout as the
+     * models directory, with `.gz` for compressed models (`en-fa.tzf.gz`,
+     * `marian-en-fa/encoder_model_quantized.onnx`).
+     */
+    val mirrorPath: String get() = if (gzip) "$fileName.gz" else fileName
+}

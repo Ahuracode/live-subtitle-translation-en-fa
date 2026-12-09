@@ -17,11 +17,12 @@ enum class CaptionLanguage(val code: String) {
     ;
 
     companion object {
-        fun fromCode(code: String?): CaptionLanguage = when (code?.lowercase()?.substringBefore('_')) {
-            "en" -> ENGLISH
-            "fa" -> PERSIAN
-            else -> UNKNOWN
-        }
+        fun fromCode(code: String?): CaptionLanguage =
+            when (code?.lowercase()?.substringBefore('_')) {
+                "en" -> ENGLISH
+                "fa" -> PERSIAN
+                else -> UNKNOWN
+            }
     }
 }
 

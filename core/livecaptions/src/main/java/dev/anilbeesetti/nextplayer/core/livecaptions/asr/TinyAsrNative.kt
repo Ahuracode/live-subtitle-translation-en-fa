@@ -24,7 +24,12 @@ internal object TinyAsrNative {
         lowCpu: Boolean,
     ): Long
 
-    @JvmStatic external fun nativeSessionPush(session: Long, pcm: FloatArray, offset: Int, count: Int): ByteArray?
+    @JvmStatic external fun nativeSessionPush(
+        session: Long,
+        pcm: FloatArray,
+        offset: Int,
+        count: Int,
+    ): ByteArray?
 
     @JvmStatic external fun nativeSessionFinish(session: Long): ByteArray?
 
