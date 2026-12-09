@@ -1,5 +1,6 @@
 // Small JNI helpers shared by the live captions bridges.
 #pragma once
+#include <cstdint>
 #include <jni.h>
 #include <stdio.h>
 #include <stdlib.h>
