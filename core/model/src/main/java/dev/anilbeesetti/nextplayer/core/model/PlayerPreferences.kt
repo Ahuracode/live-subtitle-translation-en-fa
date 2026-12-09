@@ -62,6 +62,15 @@ data class PlayerPreferences(
     val applyEmbeddedStyles: Boolean = true,
     // Vertical distance from the default subtitle spot, as a fraction of the player height.
     val subtitleOffsetY: Float = 0f,
+
+    // Live captions (offline speech recognition + English to Persian translation)
+    val liveCaptionsEnabled: Boolean = false,
+    val liveCaptionsDisplayMode: LiveCaptionsDisplayMode = LiveCaptionsDisplayMode.DUAL,
+    val liveCaptionsTextSize: Int = DEFAULT_LIVE_CAPTIONS_TEXT_SIZE,
+    val liveCaptionsTextColor: Int = DEFAULT_LIVE_CAPTIONS_TEXT_COLOR,
+    val liveCaptionsBackground: Boolean = true,
+    // Distance of the captions from the bottom of the video, as a fraction of the video height.
+    val liveCaptionsOffsetY: Float = DEFAULT_LIVE_CAPTIONS_OFFSET_Y,
 ) {
 
     companion object {
@@ -71,5 +80,8 @@ data class PlayerPreferences(
         const val DEFAULT_BRIGHTNESS_GESTURE_SENSITIVITY = 0.50f
         const val DEFAULT_SUBTITLE_TEXT_SIZE = 20
         const val DEFAULT_CONTROLLER_AUTO_HIDE_TIMEOUT = 4
+        const val DEFAULT_LIVE_CAPTIONS_TEXT_SIZE = 18
+        const val DEFAULT_LIVE_CAPTIONS_TEXT_COLOR = 0xFFFFFFFF.toInt()
+        const val DEFAULT_LIVE_CAPTIONS_OFFSET_Y = 0.06f
     }
 }

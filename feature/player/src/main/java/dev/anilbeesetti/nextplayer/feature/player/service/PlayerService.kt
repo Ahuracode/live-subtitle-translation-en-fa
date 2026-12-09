@@ -2,6 +2,7 @@ package dev.anilbeesetti.nextplayer.feature.player.service
 
 import android.app.PendingIntent
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
@@ -33,6 +34,8 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.CommandButton
@@ -55,6 +58,8 @@ import dev.anilbeesetti.nextplayer.core.common.extensions.getLocalSubtitles
 import dev.anilbeesetti.nextplayer.core.common.extensions.getPath
 import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
+import dev.anilbeesetti.nextplayer.core.livecaptions.audio.LiveCaptionsAudioTap
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkUri
 import dev.anilbeesetti.nextplayer.core.media.network.datasource.NextDataSourceFactory
 import dev.anilbeesetti.nextplayer.core.model.LoopMode
@@ -104,6 +109,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -130,6 +137,8 @@ class PlayerService : MediaSessionService() {
     private val mediaRepository: MediaRepository by inject()
 
     private val imageLoader: ImageLoader by inject()
+
+    private val liveCaptionsController: LiveCaptionsController by inject()
 
     private val playerPreferences: PlayerPreferences
         get() = preferencesRepository.playerPreferences.value
@@ -309,6 +318,7 @@ class PlayerService : MediaSessionService() {
                 reason,
             )
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+            liveCaptionsController.onMediaItemChanged()
             pendingHdrSwitch = null
             val sourceReload =
                 mediaItem?.mediaId == pendingSourceReloadId && pendingSourceReloadId != null
@@ -1092,6 +1102,18 @@ class PlayerService : MediaSessionService() {
         val renderersFactory = object : NextRenderersFactory(applicationContext) {
             override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory =
                 hdrToneMapping.codecFactory(super.getCodecAdapterFactory())
+
+            // Live captions read the decoded PCM here instead of decoding the audio a second
+            // time. The tap passes the audio through unchanged.
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf(LiveCaptionsAudioTap(liveCaptionsController.audioSink)))
+                .build()
         }.setDecoderManager(decoderManager = decoderManager)
 
         trackSelector = DefaultTrackSelector(applicationContext).apply {
@@ -1136,6 +1158,13 @@ class PlayerService : MediaSessionService() {
 
         decoderManager.attach(player = player)
         player.addAnalyticsListener(decoderAnalyticsListener)
+
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { it.liveCaptionsEnabled }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setEnabled(it) }
+        }
 
         try {
             mediaSession = MediaSession.Builder(
@@ -1222,6 +1251,7 @@ class PlayerService : MediaSessionService() {
         artworkLoadJob?.cancel()
         loudnessEnhancer?.release()
         loudnessEnhancer = null
+        liveCaptionsController.release()
         mediaSession?.run {
             player.clearMediaItems()
             player.stop()

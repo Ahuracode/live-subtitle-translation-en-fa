@@ -3,9 +3,12 @@ package dev.anilbeesetti.nextplayer.settings.screens.subtitle
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.model.Font
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.base.MviViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +20,7 @@ import org.koin.core.annotation.KoinViewModel
 @KoinViewModel
 class SubtitlePreferencesViewModel(
     private val preferencesRepository: PreferencesRepository,
+    private val liveCaptionsController: LiveCaptionsController,
     @InjectedParam internal var output: Output,
 ) : MviViewModel<SubtitlePreferencesUiState, SubtitlePreferencesUiEvent>() {
 
@@ -30,6 +34,7 @@ class SubtitlePreferencesViewModel(
     override val state: StateFlow<SubtitlePreferencesUiState> = stateInternal.asStateFlow()
 
     init {
+        refreshLiveCaptionsModels()
         viewModelScope.launch {
             preferencesRepository.playerPreferences.collect { preferences ->
                 stateInternal.update { currentState ->
@@ -69,6 +74,47 @@ class SubtitlePreferencesViewModel(
                 toggleUseSystemCaptionStyle()
 
             is SubtitlePreferencesUiEvent.ResetSubtitlePosition -> resetSubtitlePosition()
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptions -> updatePreferences {
+                it.copy(liveCaptionsEnabled = !it.liveCaptionsEnabled)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsDisplayMode -> updatePreferences {
+                it.copy(liveCaptionsDisplayMode = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextSize -> updatePreferences {
+                it.copy(liveCaptionsTextSize = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextColor -> updatePreferences {
+                it.copy(liveCaptionsTextColor = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsBackground -> updatePreferences {
+                it.copy(liveCaptionsBackground = !it.liveCaptionsBackground)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsOffset -> updatePreferences {
+                it.copy(liveCaptionsOffsetY = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels -> viewModelScope.launch(Dispatchers.IO) {
+                liveCaptionsController.deleteModels()
+                refreshLiveCaptionsModels()
+            }
+        }
+    }
+
+    private fun updatePreferences(transform: (PlayerPreferences) -> PlayerPreferences) {
+        viewModelScope.launch { preferencesRepository.updatePlayerPreferences(transform) }
+    }
+
+    private fun refreshLiveCaptionsModels() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val missing = liveCaptionsController.missingDownloadBytes()
+            val total = liveCaptionsController.totalDownloadBytes
+            stateInternal.update { it.copy(liveCaptionsMissingBytes = missing, liveCaptionsTotalBytes = total) }
         }
     }
 
@@ -145,12 +191,16 @@ class SubtitlePreferencesViewModel(
 data class SubtitlePreferencesUiState(
     val showDialog: SubtitlePreferenceDialog? = null,
     val preferences: PlayerPreferences = PlayerPreferences(),
+    val liveCaptionsMissingBytes: Long = 0,
+    val liveCaptionsTotalBytes: Long = 0,
 )
 
 sealed interface SubtitlePreferenceDialog {
     data object SubtitleLanguageDialog : SubtitlePreferenceDialog
     data object SubtitleFontDialog : SubtitlePreferenceDialog
     data object SubtitleEncodingDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsModeDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsColorDialog : SubtitlePreferenceDialog
 }
 
 sealed interface SubtitlePreferencesUiEvent {
@@ -166,4 +216,11 @@ sealed interface SubtitlePreferencesUiEvent {
     data class UpdateSubtitleEncoding(val value: String) : SubtitlePreferencesUiEvent
     data object ToggleUseSystemCaptionStyle : SubtitlePreferencesUiEvent
     data object ResetSubtitlePosition : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptions : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsDisplayMode(val value: LiveCaptionsDisplayMode) : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsTextSize(val value: Int) : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsTextColor(val value: Int) : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsBackground : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsOffset(val value: Float) : SubtitlePreferencesUiEvent
+    data object DeleteLiveCaptionsModels : SubtitlePreferencesUiEvent
 }

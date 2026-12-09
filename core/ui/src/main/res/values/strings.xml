@@ -606,4 +606,37 @@
     <string name="hlg" translatable="false">HLG</string>
     <string name="sdr">SDR</string>
     <string name="hdr_playback">HDR playback</string>
+    <!-- Live captions (offline speech recognition + English to Persian translation) -->
+    <string name="live_captions">Live captions</string>
+    <string name="live_captions_desc">Recognize speech on the device and show it as captions; English is translated to Persian</string>
+    <string name="live_captions_offline_note">Runs fully offline. Audio never leaves the device.</string>
+    <string name="live_captions_display_mode">Caption language</string>
+    <string name="live_captions_mode_original">Original</string>
+    <string name="live_captions_mode_persian">Persian</string>
+    <string name="live_captions_mode_dual">Original + Persian</string>
+    <string name="live_captions_text_size">Caption text size</string>
+    <string name="live_captions_text_color">Caption text color</string>
+    <string name="live_captions_background">Caption background</string>
+    <string name="live_captions_background_desc">Semi-transparent box behind the captions</string>
+    <string name="live_captions_position">Caption position</string>
+    <string name="live_captions_models">Caption models</string>
+    <string name="live_captions_models_installed">Downloaded (%1$s)</string>
+    <string name="live_captions_models_missing">Not downloaded: %1$s</string>
+    <string name="live_captions_delete_models">Delete downloaded models</string>
+    <string name="live_captions_download_title">Download caption models?</string>
+    <string name="live_captions_download_message">Live captions need offline models (download once, %1$s in total):\n• Speech recognition, English and Persian (tinyasr en-fa, VAD): %2$s\n• Language detection (tinylid): %3$s\n• English → Persian translation (Marian): %4$s\nThey are stored on this device and checked for integrity.</string>
+    <string name="live_captions_download">Download</string>
+    <string name="live_captions_not_now">Not now</string>
+    <string name="live_captions_downloading">Downloading caption models… %1$d%%</string>
+    <string name="live_captions_loading">Loading live captions…</string>
+    <string name="live_captions_listening">Live captions on</string>
+    <string name="live_captions_error_unsupported">Live captions are not available on this device or build</string>
+    <string name="live_captions_error_download">Model download failed. Check the connection and try again.</string>
+    <string name="live_captions_error_integrity">Downloaded model failed the integrity check and was deleted. Try again.</string>
+    <string name="live_captions_error_load">Could not load the caption models</string>
+    <string name="live_captions_retry">Retry</string>
+    <string name="live_captions_color_white">White</string>
+    <string name="live_captions_color_yellow">Yellow</string>
+    <string name="live_captions_color_cyan">Cyan</string>
+    <string name="live_captions_color_green">Green</string>
 </resources>

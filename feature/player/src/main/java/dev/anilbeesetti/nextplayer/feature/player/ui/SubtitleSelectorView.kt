@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,11 +36,13 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.components.NextOutlinedTextField
 import dev.anilbeesetti.nextplayer.feature.player.extensions.getName
@@ -58,6 +63,7 @@ fun BoxScope.SubtitleSelectorView(
     onSelectSubtitleClick: () -> Unit,
     onEvent: (SubtitleOptionsEvent) -> Unit = {},
     onDismiss: () -> Unit,
+    liveCaptions: LiveCaptionsToggleState? = null,
 ) {
     val subtitleTracksState = rememberTracksState(
         player = player,
@@ -101,6 +107,10 @@ fun BoxScope.SubtitleSelectorView(
                     onDismiss()
                 },
             )
+            if (liveCaptions != null) {
+                Spacer(modifier = Modifier.size(8.dp))
+                LiveCaptionsToggle(state = liveCaptions)
+            }
             Spacer(modifier = Modifier.size(16.dp))
             FilledTonalButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -292,6 +302,46 @@ private fun Modifier.repeatingClickable(
                 waitForUpOrCancellation()
                 heldButtonJob.cancel()
             }
+        }
+    }
+}
+
+/** Live captions switch and caption language, shown in the subtitle panel. */
+data class LiveCaptionsToggleState(
+    val enabled: Boolean,
+    val mode: LiveCaptionsDisplayMode,
+    val onEnabledChange: (Boolean) -> Unit,
+    val onModeChange: (LiveCaptionsDisplayMode) -> Unit,
+)
+
+@Composable
+private fun LiveCaptionsToggle(state: LiveCaptionsToggleState) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = state.enabled, role = Role.Switch, onValueChange = state.onEnabledChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = stringResource(R.string.live_captions), style = MaterialTheme.typography.titleSmall)
+            Text(text = stringResource(R.string.live_captions_offline_note), style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = state.enabled, onCheckedChange = null)
+    }
+    if (state.enabled) {
+        LiveCaptionsDisplayMode.entries.forEach { mode ->
+            RadioButtonRow(
+                selected = state.mode == mode,
+                text = stringResource(
+                    when (mode) {
+                        LiveCaptionsDisplayMode.ORIGINAL -> R.string.live_captions_mode_original
+                        LiveCaptionsDisplayMode.PERSIAN -> R.string.live_captions_mode_persian
+                        LiveCaptionsDisplayMode.DUAL -> R.string.live_captions_mode_dual
+                    },
+                ),
+                onClick = { state.onModeChange(mode) },
+            )
         }
     }
 }

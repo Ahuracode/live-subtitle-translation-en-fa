@@ -361,4 +361,37 @@
         <item quantity="other">%1$d ویدیو منتقل شد اما نمیتوان اصل‌ها را برداشت</item>
     </plurals>
     <string name="cannot_move_to_same_folder">نمی‌توان به همان پوشه منتقل کرد</string>
+    <!-- زیرنویس زنده -->
+    <string name="live_captions">زیرنویس زنده</string>
+    <string name="live_captions_desc">گفتار روی خود دستگاه تشخیص داده و به‌صورت زیرنویس نمایش داده می‌شود؛ گفتار انگلیسی به فارسی ترجمه می‌شود</string>
+    <string name="live_captions_offline_note">کاملاً آفلاین کار می‌کند. صدا هرگز از دستگاه خارج نمی‌شود.</string>
+    <string name="live_captions_display_mode">زبان زیرنویس</string>
+    <string name="live_captions_mode_original">متن اصلی</string>
+    <string name="live_captions_mode_persian">فارسی</string>
+    <string name="live_captions_mode_dual">متن اصلی + فارسی</string>
+    <string name="live_captions_text_size">اندازهٔ متن زیرنویس</string>
+    <string name="live_captions_text_color">رنگ متن زیرنویس</string>
+    <string name="live_captions_background">پس‌زمینهٔ زیرنویس</string>
+    <string name="live_captions_background_desc">کادر نیمه‌شفاف پشت زیرنویس</string>
+    <string name="live_captions_position">جایگاه زیرنویس</string>
+    <string name="live_captions_models">مدل‌های زیرنویس</string>
+    <string name="live_captions_models_installed">دانلود شده (%1$s)</string>
+    <string name="live_captions_models_missing">دانلود نشده: %1$s</string>
+    <string name="live_captions_delete_models">حذف مدل‌های دانلودشده</string>
+    <string name="live_captions_download_title">مدل‌های زیرنویس دانلود شوند؟</string>
+    <string name="live_captions_download_message">زیرنویس زنده به مدل‌های آفلاین نیاز دارد (یک‌بار دانلود، در مجموع %1$s):\n• تشخیص گفتار انگلیسی و فارسی (tinyasr en-fa و VAD): %2$s\n• تشخیص زبان (tinylid): %3$s\n• ترجمهٔ انگلیسی به فارسی (Marian): %4$s\nمدل‌ها روی همین دستگاه ذخیره و از نظر سلامت فایل بررسی می‌شوند.</string>
+    <string name="live_captions_download">دانلود</string>
+    <string name="live_captions_not_now">فعلاً نه</string>
+    <string name="live_captions_downloading">در حال دانلود مدل‌های زیرنویس… ‎%1$d٪</string>
+    <string name="live_captions_loading">در حال آماده‌سازی زیرنویس زنده…</string>
+    <string name="live_captions_listening">زیرنویس زنده روشن است</string>
+    <string name="live_captions_error_unsupported">زیرنویس زنده روی این دستگاه یا این نسخه در دسترس نیست</string>
+    <string name="live_captions_error_download">دانلود مدل ناموفق بود. اتصال را بررسی و دوباره تلاش کنید.</string>
+    <string name="live_captions_error_integrity">مدل دانلودشده از بررسی سلامت رد شد و حذف شد. دوباره تلاش کنید.</string>
+    <string name="live_captions_error_load">بارگذاری مدل‌های زیرنویس ممکن نشد</string>
+    <string name="live_captions_retry">تلاش دوباره</string>
+    <string name="live_captions_color_white">سفید</string>
+    <string name="live_captions_color_yellow">زرد</string>
+    <string name="live_captions_color_cyan">فیروزه‌ای</string>
+    <string name="live_captions_color_green">سبز</string>
 </resources>

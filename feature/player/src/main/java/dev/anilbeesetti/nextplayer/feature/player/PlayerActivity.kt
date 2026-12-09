@@ -37,6 +37,7 @@ import dev.anilbeesetti.nextplayer.core.common.extensions.getMediaContentUri
 import dev.anilbeesetti.nextplayer.core.common.service.registerForSuspendActivityResult
 import dev.anilbeesetti.nextplayer.core.data.repository.PlaylistRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.media.services.LocalMediaOperationsService
 import dev.anilbeesetti.nextplayer.core.ui.R as coreUiR
 import dev.anilbeesetti.nextplayer.core.ui.components.RenameDialog
@@ -90,6 +91,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val playlistRepository: PlaylistRepository by inject()
     private val preferencesRepository: PreferencesRepository by inject()
+    private val liveCaptionsController: LiveCaptionsController by inject()
     private val mediaOperations by lazy { LocalMediaOperationsService(applicationContext) }
 
     private val viewModel: PlayerViewModel by viewModel { parametersOf(playerOutput()) }
@@ -257,6 +259,7 @@ class PlayerActivity : ComponentActivity() {
                         viewModel = viewModel,
                         player = player,
                         api = playerApi,
+                        liveCaptions = liveCaptionsController,
                     )
                     videoToRename?.let { video ->
                         RenameDialog(

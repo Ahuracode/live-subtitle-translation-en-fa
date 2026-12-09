@@ -2,6 +2,7 @@ package dev.anilbeesetti.nextplayer.settings.screens.subtitle
 
 import android.content.Intent
 import android.provider.Settings
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.anilbeesetti.nextplayer.core.model.Font
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.components.ClickablePreferenceItem
@@ -239,6 +241,7 @@ private fun SubtitlePreferencesScreenContent(
                     isLastItem = true,
                 )
             }
+            LiveCaptionsPreferences(state = state, onAction = onAction)
         }
 
         state.showDialog?.let { showDialog ->
@@ -282,6 +285,46 @@ private fun SubtitlePreferencesScreenContent(
                                     onAction(
                                         SubtitlePreferencesUiEvent.UpdateSubtitleFont(value = it),
                                     )
+                                    onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                SubtitlePreferenceDialog.LiveCaptionsModeDialog -> {
+                    OptionsDialog(
+                        text = stringResource(id = R.string.live_captions_display_mode),
+                        onDismissClick = {
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                    ) {
+                        items(LiveCaptionsDisplayMode.entries.toTypedArray()) { mode ->
+                            RadioTextButton(
+                                text = stringResource(mode.labelRes()),
+                                selected = mode == state.preferences.liveCaptionsDisplayMode,
+                                onClick = {
+                                    onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsDisplayMode(mode))
+                                    onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                SubtitlePreferenceDialog.LiveCaptionsColorDialog -> {
+                    OptionsDialog(
+                        text = stringResource(id = R.string.live_captions_text_color),
+                        onDismissClick = {
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                    ) {
+                        items(LIVE_CAPTION_COLORS) { (color, label) ->
+                            RadioTextButton(
+                                text = stringResource(label),
+                                selected = color == state.preferences.liveCaptionsTextColor,
+                                onClick = {
+                                    onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextColor(color))
                                     onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
                                 },
                             )
@@ -333,6 +376,106 @@ private fun SubtitlePreferencesScreenPreview() {
         SubtitlePreferencesScreenContent(
             state = SubtitlePreferencesUiState(),
             onAction = {},
+        )
+    }
+}
+
+private val LIVE_CAPTION_COLORS = listOf(
+    0xFFFFFFFF.toInt() to R.string.live_captions_color_white,
+    0xFFFFEB3B.toInt() to R.string.live_captions_color_yellow,
+    0xFF4DD0E1.toInt() to R.string.live_captions_color_cyan,
+    0xFFA5D6A7.toInt() to R.string.live_captions_color_green,
+)
+
+private fun LiveCaptionsDisplayMode.labelRes(): Int = when (this) {
+    LiveCaptionsDisplayMode.ORIGINAL -> R.string.live_captions_mode_original
+    LiveCaptionsDisplayMode.PERSIAN -> R.string.live_captions_mode_persian
+    LiveCaptionsDisplayMode.DUAL -> R.string.live_captions_mode_dual
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LiveCaptionsPreferences(
+    state: SubtitlePreferencesUiState,
+    onAction: (SubtitlePreferencesUiEvent) -> Unit,
+) {
+    val context = LocalContext.current
+    val prefs = state.preferences
+    val enabled = prefs.liveCaptionsEnabled
+    ListSectionTitle(text = stringResource(id = R.string.live_captions))
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        PreferenceSwitch(
+            title = stringResource(id = R.string.live_captions),
+            description = stringResource(id = R.string.live_captions_desc),
+            icon = NextIcons.Caption,
+            isChecked = enabled,
+            onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptions) },
+            isFirstItem = true,
+        )
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_display_mode),
+            description = stringResource(prefs.liveCaptionsDisplayMode.labelRes()),
+            icon = NextIcons.Language,
+            enabled = enabled,
+            onClick = {
+                onAction(SubtitlePreferencesUiEvent.ShowDialog(SubtitlePreferenceDialog.LiveCaptionsModeDialog))
+            },
+        )
+        PreferenceSlider(
+            title = stringResource(id = R.string.live_captions_text_size),
+            description = prefs.liveCaptionsTextSize.toString(),
+            icon = NextIcons.FontSize,
+            enabled = enabled,
+            value = prefs.liveCaptionsTextSize.toFloat(),
+            valueRange = 12f..40f,
+            onValueChange = { onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextSize(it.toInt())) },
+        )
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_text_color),
+            description = stringResource(
+                LIVE_CAPTION_COLORS.firstOrNull { it.first == prefs.liveCaptionsTextColor }?.second
+                    ?: R.string.live_captions_color_white,
+            ),
+            icon = NextIcons.Style,
+            enabled = enabled,
+            onClick = {
+                onAction(SubtitlePreferencesUiEvent.ShowDialog(SubtitlePreferenceDialog.LiveCaptionsColorDialog))
+            },
+        )
+        PreferenceSwitch(
+            title = stringResource(id = R.string.live_captions_background),
+            description = stringResource(id = R.string.live_captions_background_desc),
+            icon = NextIcons.Background,
+            enabled = enabled,
+            isChecked = prefs.liveCaptionsBackground,
+            onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsBackground) },
+        )
+        PreferenceSlider(
+            title = stringResource(id = R.string.live_captions_position),
+            description = "${(prefs.liveCaptionsOffsetY * 100).toInt()}%",
+            icon = NextIcons.SwipeVertical,
+            enabled = enabled,
+            value = prefs.liveCaptionsOffsetY,
+            valueRange = 0f..0.5f,
+            onValueChange = { onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsOffset(it)) },
+        )
+        val missing = state.liveCaptionsMissingBytes
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_delete_models),
+            description = if (missing == 0L) {
+                stringResource(
+                    R.string.live_captions_models_installed,
+                    Formatter.formatShortFileSize(context, state.liveCaptionsTotalBytes),
+                )
+            } else {
+                stringResource(R.string.live_captions_models_missing, Formatter.formatShortFileSize(context, missing))
+            },
+            icon = NextIcons.Delete,
+            enabled = missing < state.liveCaptionsTotalBytes,
+            onClick = { onAction(SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels) },
+            isLastItem = true,
         )
     }
 }

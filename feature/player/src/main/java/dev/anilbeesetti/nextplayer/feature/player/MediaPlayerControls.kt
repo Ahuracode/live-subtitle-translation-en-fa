@@ -44,6 +44,7 @@ import dev.anilbeesetti.nextplayer.feature.player.state.rememberMetadataState
 import dev.anilbeesetti.nextplayer.feature.player.state.rememberPlayerKeyInputState
 import dev.anilbeesetti.nextplayer.feature.player.state.rememberVisiblePlaybackProgress
 import dev.anilbeesetti.nextplayer.feature.player.ui.DpadSeekIndicator
+import dev.anilbeesetti.nextplayer.feature.player.ui.LiveCaptionsToggleState
 import dev.anilbeesetti.nextplayer.feature.player.ui.OverlayShowView
 import dev.anilbeesetti.nextplayer.feature.player.ui.OverlayView
 import dev.anilbeesetti.nextplayer.feature.player.ui.PlayerGestureIndicators
@@ -284,6 +285,12 @@ internal fun MediaPlayerControls(
                 },
                 onVideoContentScaleChanged =
                     videoZoomAndContentScaleState::onVideoContentScaleChanged,
+                liveCaptions = LiveCaptionsToggleState(
+                    enabled = state.playerPreferences.liveCaptionsEnabled,
+                    mode = state.playerPreferences.liveCaptionsDisplayMode,
+                    onEnabledChange = { onAction(PlayerAction.SetLiveCaptionsEnabled(it)) },
+                    onModeChange = { onAction(PlayerAction.SetLiveCaptionsDisplayMode(it)) },
+                ),
             )
         }
     }
