@@ -5,8 +5,8 @@
 #
 # Env: KOTLINC (kotlinc 2.4.x), JARS_DIR (junit, hamcrest, kotlinx-serialization-json/core-jvm,
 #      kotlinx-coroutines-core-jvm, onnxruntime), OUT_DIR,
-#      optional: NATIVE_DIR (host liblivecaptions_{asr,lid}.so), MODELS_DIR (en-fa.tzf,
-#      silero_vad.onnx, tinylid.bin, marian/), AUDIO_DIR (test wav files).
+#      optional: NATIVE_DIR (host liblivecaptions_asr.so), MODELS_DIR (en-fa.tzf,
+#      silero_vad.onnx, marian/), AUDIO_DIR (test wav files).
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 : "${KOTLINC:?}" "${JARS_DIR:?}" "${OUT_DIR:?}"

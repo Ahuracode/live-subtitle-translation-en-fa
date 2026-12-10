@@ -58,7 +58,13 @@ class LiveCaptionsController(context: Context) {
     private var closingJob: Job? = null
 
     /** Whether this build/ABI ships the native recognizer (arm64-v8a and x86_64 builds with it). */
-    val isSupported: Boolean by lazy { NativeLibraries.loadAsr() && NativeLibraries.loadLid() }
+    val isSupported: Boolean by lazy { NativeLibraries.loadAsr() }
+
+    /** Whether this build carries the optional CTranslate2 translator (-Plivecaptions.ct2=true). */
+    val isCTranslate2Available: Boolean by lazy { NativeLibraries.loadCt2() }
+
+    /** The user's latency/translator settings, applied when the engine (re)starts. */
+    private var tuning = LiveCaptionsTuning()
 
     /** Installed in the player's audio sink; forwards audio to the running engine, if any. */
     val audioSink: CaptionsAudioSink = object : CaptionsAudioSink {
@@ -159,6 +165,20 @@ class LiveCaptionsController(context: Context) {
      */
     fun setModelMirror(baseUrl: String?) {
         modelManager.mirrorBaseUrl = baseUrl?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Translator backend and speculative translation from the user's settings. A running engine
+     * is restarted (the models are loaded again) when they change.
+     */
+    @Synchronized
+    fun setTuning(value: LiveCaptionsTuning) {
+        if (value == tuning) return
+        tuning = value
+        if (engine != null) {
+            stop(LiveCaptionsStatus.Loading)
+            startIfPossible()
+        }
     }
 
     /** The user agreed to download the missing models (sizes were shown). */
@@ -374,19 +394,35 @@ class LiveCaptionsController(context: Context) {
             return
         }
         lateinit var newEngine: LiveCaptionsEngine
+        val log = { message: String, error: Throwable? ->
+            Log.w(
+                TAG,
+                message,
+                error,
+            )
+            Unit
+        }
+        val config = LiveCaptionsConfig(
+            translatorBackend = tuning.translatorBackend,
+            ct2ModelDir = tuning.ct2ModelDir,
+            speculativeTranslation = tuning.speculativeTranslation,
+        )
         newEngine = LiveCaptionsEngine(
             factory = NativeEngineFactory(
                 modelManager.modelFiles(),
-                LiveCaptionsConfig(),
+                config,
+                log,
             ),
             subtitles = subtitles,
+            config = config,
             // an engine that was stopped meanwhile must not overwrite the current status
             onStatus = { status -> if (engine === newEngine) _status.value = status },
-            log = { message, error ->
-                Log.w(
-                    TAG,
-                    message,
-                    error,
+            log = log,
+            // adb logcat -s LiveCaptionsPerf
+            perf = { line ->
+                Log.i(
+                    PERF_TAG,
+                    line,
                 )
             },
         )
@@ -420,8 +456,17 @@ class LiveCaptionsController(context: Context) {
 
     private companion object {
         const val TAG = "LiveCaptions"
+        const val PERF_TAG = "LiveCaptionsPerf"
         const val MAX_IMPORT_DEPTH = 3
         const val WATCHDOG_INTERVAL_MS = 1_000L
         const val NO_AUDIO_TIMEOUT_MS = 4_000L
     }
 }
+
+/** User settings that change how captions are translated (see [LiveCaptionsController.setTuning]). */
+data class LiveCaptionsTuning(
+    val translatorBackend: TranslatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
+    /** CTranslate2 model directory, for [TranslatorBackend.CTRANSLATE2]. */
+    val ct2ModelDir: String = "",
+    val speculativeTranslation: Boolean = true,
+)

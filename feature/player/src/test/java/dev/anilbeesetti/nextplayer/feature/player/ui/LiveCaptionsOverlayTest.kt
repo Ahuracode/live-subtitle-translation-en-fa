@@ -107,4 +107,36 @@ class LiveCaptionsOverlayTest {
             lines.single().text,
         )
     }
+
+    @Test
+    fun aSpeculativeDraftTranslationIsShownAsPending() {
+        val draft = segment(
+            "We should go",
+            CaptionLanguage.ENGLISH,
+            "باید برویم",
+            status = SegmentStatus.PARTIAL,
+        ).copy(isFinal = false)
+        val lines = captionLines(
+            draft,
+            LiveCaptionsDisplayMode.DUAL,
+        )
+        assertEquals(
+            listOf(
+                true,
+                true,
+            ),
+            lines.map { it.pending },
+        )
+        val done = captionLines(
+            draft.copy(
+                status = SegmentStatus.DONE,
+                isFinal = true,
+            ),
+            LiveCaptionsDisplayMode.PERSIAN,
+        ).single()
+        assertEquals(
+            false,
+            done.pending,
+        )
+    }
 }

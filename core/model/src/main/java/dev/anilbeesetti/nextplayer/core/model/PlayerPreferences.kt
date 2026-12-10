@@ -73,6 +73,11 @@ data class PlayerPreferences(
     val liveCaptionsOffsetY: Float = DEFAULT_LIVE_CAPTIONS_OFFSET_Y,
     // Base URL of a mirror for the caption models (blank: the upstream hosts).
     val liveCaptionsModelMirror: String = "",
+    // Translate the sentence being spoken and show a Persian draft before it is final.
+    val liveCaptionsSpeculativeTranslation: Boolean = true,
+    val liveCaptionsTranslator: LiveCaptionsTranslator = LiveCaptionsTranslator.MARIAN_CPU,
+    // CTranslate2 model folder (absolute path), for LiveCaptionsTranslator.CTRANSLATE2.
+    val liveCaptionsCt2ModelDir: String = "",
 ) {
 
     companion object {

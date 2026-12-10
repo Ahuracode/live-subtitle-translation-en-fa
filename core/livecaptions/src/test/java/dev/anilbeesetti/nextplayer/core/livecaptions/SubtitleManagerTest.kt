@@ -216,4 +216,96 @@ class SubtitleManagerTest {
         )
         assertTrue(m.current().finals.isEmpty())
     }
+
+    private fun draft(start: Long, gen: Int) = seg(
+        LiveCaptionsEngine.DRAFT_ID,
+        start,
+        start + 1_000,
+        gen,
+    ).copy(
+        status = SegmentStatus.PARTIAL,
+        isFinal = false,
+    )
+
+    @Test
+    fun aLateSpeculativeTranslationNeverReplacesANewerOne() {
+        val m = SubtitleManager()
+        val gen = m.generation
+        m.setDraft(
+            draft(
+                0,
+                gen,
+            ),
+        )
+        assertTrue(
+            m.setDraftTranslation(
+                SubtitleManager.DraftTranslation(
+                    2,
+                    gen,
+                    0,
+                    "newer",
+                ),
+            ),
+        )
+        assertFalse(
+            m.setDraftTranslation(
+                SubtitleManager.DraftTranslation(
+                    1,
+                    gen,
+                    0,
+                    "older",
+                ),
+            ),
+        )
+        assertEquals(
+            "newer",
+            m.current().draft?.translatedText,
+        )
+        // the draft grows (same sentence): it keeps the translation until a newer one arrives
+        m.setDraft(
+            draft(
+                0,
+                gen,
+            ).copy(endTimeMs = 2_000),
+        )
+        assertEquals(
+            "newer",
+            m.current().draft?.translatedText,
+        )
+    }
+
+    @Test
+    fun aSpeculativeTranslationFromBeforeASeekOrForAnotherSentenceIsNotShown() {
+        val m = SubtitleManager()
+        val old = m.generation
+        m.newGeneration()
+        val gen = m.generation
+        m.setDraft(
+            draft(
+                5_000,
+                gen,
+            ),
+        )
+        assertFalse(
+            m.setDraftTranslation(
+                SubtitleManager.DraftTranslation(
+                    1,
+                    old,
+                    5_000,
+                    "x",
+                ),
+            ),
+        )
+        assertTrue(
+            m.setDraftTranslation(
+                SubtitleManager.DraftTranslation(
+                    2,
+                    gen,
+                    0,
+                    "other",
+                ),
+            ),
+        )
+        assertNull(m.current().draft?.translatedText)
+    }
 }

@@ -5,8 +5,8 @@ package dev.anilbeesetti.nextplayer.core.livecaptions.download
  * Nothing is bundled in the APK: they are downloaded on first use, after the user saw the sizes.
  *
  * Licenses: tinyasr en-fa model and silero_vad.onnx as distributed in the tinyasr repository
- * (tinyasr: GPL-3.0-or-later; Silero VAD: MIT), tinylid model (GPL-3.0-or-later),
- * Marian en-fa ONNX int8 (MIT, as declared by the model repository).
+ * (tinyasr: GPL-3.0-or-later; Silero VAD: MIT), Marian en-fa ONNX int8 (MIT, as declared by the
+ * model repository). No language identification model: the speech is always English.
  */
 object ModelCatalog {
     private const val TINYASR_COMMIT = "529f4b15dcef77c7f05787aa0f056b9a29fc5dc5"
@@ -39,17 +39,6 @@ object ModelCatalog {
         installedBytes = 2_204_103,
         installedSha256 = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
     )
-    val LID = ModelFile(
-        group = ModelGroup.LANGUAGE_ID,
-        url = "$TINYASR/tinylid.bin.gz",
-        fileName = "tinylid.bin",
-        downloadBytes = 3_873_157,
-        downloadSha256 = "bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5",
-        gzip = true,
-        installedBytes = 4_438_743,
-        installedSha256 = "866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b",
-    )
-
     private fun marian(name: String, bytes: Long, sha256: String) = ModelFile(
         group = ModelGroup.TRANSLATION,
         url = "$MARIAN/$name",
@@ -87,11 +76,10 @@ object ModelCatalog {
     val ALL: List<ModelFile> = listOf(
         ASR,
         VAD,
-        LID,
     ) + MARIAN_FILES
 }
 
-enum class ModelGroup { SPEECH, LANGUAGE_ID, TRANSLATION }
+enum class ModelGroup { SPEECH, TRANSLATION }
 
 data class ModelFile(
     val group: ModelGroup,

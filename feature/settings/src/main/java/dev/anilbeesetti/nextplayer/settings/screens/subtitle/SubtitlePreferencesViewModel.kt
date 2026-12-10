@@ -7,6 +7,7 @@ import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.model.Font
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.base.MviViewModel
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ class SubtitlePreferencesViewModel(
     private val stateInternal = MutableStateFlow(
         value = SubtitlePreferencesUiState(
             preferences = preferencesRepository.playerPreferences.value,
+            isCTranslate2Available = liveCaptionsController.isCTranslate2Available,
         ),
     )
     override val state: StateFlow<SubtitlePreferencesUiState> = stateInternal.asStateFlow()
@@ -113,6 +115,21 @@ class SubtitlePreferencesViewModel(
             }
 
             is SubtitlePreferencesUiEvent.ImportLiveCaptionsModels -> importModels(action.treeUri)
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsSpeculativeTranslation ->
+                updatePreferences {
+                    it.copy(
+                        liveCaptionsSpeculativeTranslation = !it.liveCaptionsSpeculativeTranslation,
+                    )
+                }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTranslator -> updatePreferences {
+                it.copy(liveCaptionsTranslator = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsCt2ModelDir -> updatePreferences {
+                it.copy(liveCaptionsCt2ModelDir = action.value.trim())
+            }
         }
     }
 
@@ -233,6 +250,8 @@ data class SubtitlePreferencesUiState(
     val liveCaptionsMissingBytes: Long = 0,
     val liveCaptionsTotalBytes: Long = 0,
     val liveCaptionsImport: LiveCaptionsImportState? = null,
+    /** Whether this build carries the optional CTranslate2 translator. */
+    val isCTranslate2Available: Boolean = false,
 )
 
 sealed interface LiveCaptionsImportState {
@@ -250,6 +269,8 @@ sealed interface SubtitlePreferenceDialog {
     data object LiveCaptionsModeDialog : SubtitlePreferenceDialog
     data object LiveCaptionsColorDialog : SubtitlePreferenceDialog
     data object LiveCaptionsMirrorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsTranslatorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsCt2DirDialog : SubtitlePreferenceDialog
 }
 
 sealed interface SubtitlePreferencesUiEvent {
@@ -275,4 +296,8 @@ sealed interface SubtitlePreferencesUiEvent {
     data object DeleteLiveCaptionsModels : SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsModelMirror(val value: String) : SubtitlePreferencesUiEvent
     data class ImportLiveCaptionsModels(val treeUri: Uri) : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsSpeculativeTranslation : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsTranslator(val value: LiveCaptionsTranslator) :
+        SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsCt2ModelDir(val value: String) : SubtitlePreferencesUiEvent
 }

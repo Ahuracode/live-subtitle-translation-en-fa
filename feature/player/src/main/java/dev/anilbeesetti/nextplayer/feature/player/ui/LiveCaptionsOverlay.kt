@@ -250,12 +250,14 @@ internal fun captionLines(
             pending = !segment.isFinal,
         )
     }
+    // a draft's speculative translation (or a final's, until its own translation arrives) is
+    // shown as pending
     val translation = segment.translatedText?.takeIf { it.isNotBlank() }
         ?.let {
             CaptionLine(
                 PersianText.forDisplay(it),
                 rtl = true,
-                pending = false,
+                pending = segment.status != SegmentStatus.DONE,
             )
         }
     return when (mode) {
@@ -264,12 +266,13 @@ internal fun captionLines(
         LiveCaptionsDisplayMode.PERSIAN -> when {
             isPersian -> listOf(originalLine)
 
-            translation != null -> listOf(translation)
-
-            // unknown language, or the translation was skipped: show what was said
+            // the translation was skipped (a speculative one covers only part of the sentence),
+            // or an unknown language: show what was said
             segment.language == CaptionLanguage.UNKNOWN ||
                 segment.status == SegmentStatus.TRANSLATION_SKIPPED ->
                 listOf(originalLine)
+
+            translation != null -> listOf(translation)
 
             else -> emptyList() // English still being recognized / translated
         }
@@ -349,7 +352,6 @@ private fun ModelDownloadDialog(missingBytes: Long, onDownload: () -> Unit, onDi
                     R.string.live_captions_download_message,
                     size(missingBytes),
                     size(groupBytes(ModelGroup.SPEECH)),
-                    size(groupBytes(ModelGroup.LANGUAGE_ID)),
                     size(groupBytes(ModelGroup.TRANSLATION)),
                 ),
             )

@@ -59,9 +59,12 @@ import dev.anilbeesetti.nextplayer.core.common.extensions.getPath
 import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsTuning
+import dev.anilbeesetti.nextplayer.core.livecaptions.TranslatorBackend
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.LiveCaptionsAudioTap
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkUri
 import dev.anilbeesetti.nextplayer.core.media.network.datasource.NextDataSourceFactory
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.LoopMode
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.model.Resume
@@ -1170,6 +1173,19 @@ class PlayerService : MediaSessionService() {
         )
         player.addAnalyticsListener(decoderAnalyticsListener)
 
+        // before the switch below, so captions start with the user's translator settings
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { prefs ->
+                    LiveCaptionsTuning(
+                        translatorBackend = prefs.liveCaptionsTranslator.toBackend(),
+                        ct2ModelDir = prefs.liveCaptionsCt2ModelDir,
+                        speculativeTranslation = prefs.liveCaptionsSpeculativeTranslation,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setTuning(it) }
+        }
         serviceScope.launch {
             preferencesRepository.playerPreferences
                 .map { it.liveCaptionsEnabled }
@@ -1820,3 +1836,9 @@ private val REMOTE_SCHEMES = setOf(
 // Vendor MediaCodec decoders can omit both acceleration flags.
 internal fun String.audioDecoderMode(): DecoderMode =
     if (startsWith("ffmpeg")) DecoderMode.FFMPEG else DecoderMode.HARDWARE
+
+private fun LiveCaptionsTranslator.toBackend(): TranslatorBackend = when (this) {
+    LiveCaptionsTranslator.MARIAN_CPU -> TranslatorBackend.MARIAN_ONNX_CPU
+    LiveCaptionsTranslator.MARIAN_NNAPI -> TranslatorBackend.MARIAN_ONNX_NNAPI
+    LiveCaptionsTranslator.CTRANSLATE2 -> TranslatorBackend.CTRANSLATE2
+}

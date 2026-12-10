@@ -70,7 +70,6 @@ class ModelManager(
     fun modelFiles() = ModelFiles(
         asrModel = file(ModelCatalog.ASR),
         vadModel = file(ModelCatalog.VAD),
-        lidModel = file(ModelCatalog.LID),
         marianDir = File(
             modelsDir,
             "marian-en-fa",
