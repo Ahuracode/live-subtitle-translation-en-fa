@@ -3,7 +3,11 @@ name: Live Captions APK
 on:
   push:
     branches: [ main, feature/live-captions ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: live-captions-${{ github.ref }}
@@ -69,6 +73,18 @@ jobs:
         with:
           name: live-captions-apks
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish GitHub Release (on tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: app/build/outputs/apk/debug/*.apk
+          body: |
+            زیرنویس زنده‌ی انگلیسی به فارسی (Live subtitle translation, English to Persian).
+            APK برای گوشی‌های معمولی: نسخه‌ی arm64-v8a. نسخه‌ی x86_64 برای شبیه‌ساز است.
+            این نسخه debug است و با کلید debug امضا شده.
 
       - name: Upload build reports
         if: always()
