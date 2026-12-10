@@ -67,3 +67,12 @@ data class SubtitleSegment(
     /** Generation of the playback stream this segment belongs to; bumps on seek / item change. */
     val generation: Int = 0,
 )
+
+/**
+ * The Persian text to show for this segment, or null while there is none. Captions are only ever
+ * shown in Persian: the recognized English text is never displayed, not even while the
+ * translation is pending or after it failed or was skipped.
+ */
+val SubtitleSegment.persianText: String?
+    get() = translatedText
+        ?.takeIf { it.isNotBlank() && status != SegmentStatus.TRANSLATION_SKIPPED }

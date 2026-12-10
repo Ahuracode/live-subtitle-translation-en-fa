@@ -3,15 +3,13 @@ package dev.anilbeesetti.nextplayer.feature.player.ui
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LiveCaptionsOverlayTest {
     private fun segment(
         text: String,
-        language: CaptionLanguage,
         translation: String? = null,
         status: SegmentStatus = SegmentStatus.DONE,
     ) = SubtitleSegment(
@@ -20,91 +18,80 @@ class LiveCaptionsOverlayTest {
         translatedText = translation,
         startTimeMs = 0,
         endTimeMs = 1_000,
-        language = language,
-        confidence = 0.9f,
+        language = CaptionLanguage.ENGLISH,
+        confidence = 1f,
         status = status,
         words = emptyList(),
         isFinal = true,
     )
 
     @Test
-    fun dualShowsEnglishLtrThenPersianRtl() {
-        val lines = captionLines(
+    fun onlyThePersianTranslationIsShown() {
+        val line = captionLine(
             segment(
-                "Hello.",
-                CaptionLanguage.ENGLISH,
-                "سلام.",
-            ),
-            LiveCaptionsDisplayMode.DUAL,
-        )
-        assertEquals(
-            listOf(
-                false,
-                true,
-            ),
-            lines.map { it.rtl },
-        )
-        assertEquals(
-            "Hello.",
-            lines[0].text,
-        )
-    }
-
-    @Test
-    fun persianModeWaitsForTranslationOfEnglish() {
-        val pending = segment(
-            "Hello.",
-            CaptionLanguage.ENGLISH,
-            status = SegmentStatus.TRANSLATING,
-        )
-        assertTrue(
-            captionLines(
-                pending,
-                LiveCaptionsDisplayMode.PERSIAN,
-            ).isEmpty(),
-        )
-        val skipped = pending.copy(status = SegmentStatus.TRANSLATION_SKIPPED)
-        assertEquals(
-            "Hello.",
-            captionLines(
-                skipped,
-                LiveCaptionsDisplayMode.PERSIAN,
-            ).single().text,
-        )
-    }
-
-    @Test
-    fun persianSpeechIsShownAsIsInPersianMode() {
-        val lines = captionLines(
-            segment(
+                "It is 7:30.",
                 "ساعت 7:30 است.",
-                CaptionLanguage.PERSIAN,
             ),
-            LiveCaptionsDisplayMode.PERSIAN,
         )
         assertEquals(
-            1,
-            lines.size,
-        )
-        assertTrue(lines[0].rtl)
-        assertEquals(
-            "ساعت \u20667:30\u2069 است.",
-            lines[0].text,
+            CaptionLine(
+                "ساعت \u20667:30\u2069 است.",
+                pending = false,
+            ),
+            line,
         )
     }
 
     @Test
-    fun unknownLanguageIsShownUntranslated() {
-        val lines = captionLines(
-            segment(
-                "Bonjour.",
-                CaptionLanguage.UNKNOWN,
+    fun englishIsNeverShownWhileTheTranslationIsPending() {
+        // the English sentence is being recognized: nothing to show yet
+        assertNull(
+            captionLine(
+                segment(
+                    "We should",
+                    status = SegmentStatus.PARTIAL,
+                ).copy(isFinal = false),
             ),
-            LiveCaptionsDisplayMode.PERSIAN,
         )
-        assertEquals(
-            "Bonjour.",
-            lines.single().text,
+        // final, waiting for its translation
+        assertNull(
+            captionLine(
+                segment(
+                    "Hello.",
+                    status = SegmentStatus.TRANSLATING,
+                ),
+            ),
+        )
+        assertNull(
+            captionLine(
+                segment(
+                    "Hello.",
+                    "  ",
+                    status = SegmentStatus.TRANSLATING,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun aFailedOrSkippedTranslationShowsNothing() {
+        assertNull(
+            captionLine(
+                segment(
+                    "Hello.",
+                    status = SegmentStatus.TRANSLATION_SKIPPED,
+                ),
+            ),
+        )
+        // a skipped sentence keeps only a speculative prefix translation: not shown either
+        assertNull(
+            captionLine(
+                segment(
+                    "We should go now.",
+                    "باید برویم",
+                    status = SegmentStatus.TRANSLATION_SKIPPED,
+                ),
+            ),
         )
     }
 
@@ -112,31 +99,31 @@ class LiveCaptionsOverlayTest {
     fun aSpeculativeDraftTranslationIsShownAsPending() {
         val draft = segment(
             "We should go",
-            CaptionLanguage.ENGLISH,
             "باید برویم",
             status = SegmentStatus.PARTIAL,
         ).copy(isFinal = false)
-        val lines = captionLines(
-            draft,
-            LiveCaptionsDisplayMode.DUAL,
-        )
         assertEquals(
-            listOf(
-                true,
-                true,
-            ),
-            lines.map { it.pending },
+            true,
+            captionLine(draft)?.pending,
         )
-        val done = captionLines(
-            draft.copy(
-                status = SegmentStatus.DONE,
-                isFinal = true,
-            ),
-            LiveCaptionsDisplayMode.PERSIAN,
-        ).single()
+        // a final sentence still showing its speculative translation
+        assertEquals(
+            true,
+            captionLine(
+                draft.copy(
+                    status = SegmentStatus.TRANSLATING,
+                    isFinal = true,
+                ),
+            )?.pending,
+        )
         assertEquals(
             false,
-            done.pending,
+            captionLine(
+                draft.copy(
+                    status = SegmentStatus.DONE,
+                    isFinal = true,
+                ),
+            )?.pending,
         )
     }
 }

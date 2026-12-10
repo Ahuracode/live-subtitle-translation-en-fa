@@ -223,7 +223,6 @@ internal fun MediaPlayerContent(
                 liveCaptions = liveCaptions,
                 liveCaptionsStyle = LiveCaptionsStyle(
                     enabled = playerPreferences.liveCaptionsEnabled,
-                    mode = playerPreferences.liveCaptionsDisplayMode,
                     textSizeSp = playerPreferences.liveCaptionsTextSize,
                     textColor = playerPreferences.liveCaptionsTextColor,
                     background = playerPreferences.liveCaptionsBackground,

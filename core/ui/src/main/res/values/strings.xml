@@ -608,12 +608,8 @@
     <string name="hdr_playback">HDR playback</string>
     <!-- Live captions (offline speech recognition + English to Persian translation) -->
     <string name="live_captions">Live captions</string>
-    <string name="live_captions_desc">Recognize speech on the device and show it as captions; English is translated to Persian</string>
+    <string name="live_captions_desc">Recognize English speech on the device and show only its Persian translation as captions</string>
     <string name="live_captions_offline_note">Runs fully offline. Audio never leaves the device.</string>
-    <string name="live_captions_display_mode">Caption language</string>
-    <string name="live_captions_mode_original">Original</string>
-    <string name="live_captions_mode_persian">Persian</string>
-    <string name="live_captions_mode_dual">Original + Persian</string>
     <string name="live_captions_text_size">Caption text size</string>
     <string name="live_captions_text_color">Caption text color</string>
     <string name="live_captions_background">Caption background</string>

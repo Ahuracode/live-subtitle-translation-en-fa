@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.domain.GetSortedPlaylistUseCase
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.model.LoopMode
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.model.Video
@@ -102,12 +101,6 @@ class PlayerViewModel(
             is PlayerAction.SetLiveCaptionsEnabled -> viewModelScope.launch {
                 preferencesRepository.updatePlayerPreferences {
                     it.copy(liveCaptionsEnabled = action.enabled)
-                }
-            }
-
-            is PlayerAction.SetLiveCaptionsDisplayMode -> viewModelScope.launch {
-                preferencesRepository.updatePlayerPreferences {
-                    it.copy(liveCaptionsDisplayMode = action.mode)
                 }
             }
         }
@@ -244,5 +237,4 @@ sealed interface PlayerAction {
     data class OnVideoZoomEvent(val event: VideoZoomEvent) : PlayerAction
     data class OnSubtitleOptionEvent(val event: SubtitleOptionsEvent) : PlayerAction
     data class SetLiveCaptionsEnabled(val enabled: Boolean) : PlayerAction
-    data class SetLiveCaptionsDisplayMode(val mode: LiveCaptionsDisplayMode) : PlayerAction
 }

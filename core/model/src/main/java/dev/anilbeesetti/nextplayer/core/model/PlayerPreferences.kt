@@ -63,9 +63,9 @@ data class PlayerPreferences(
     // Vertical distance from the default subtitle spot, as a fraction of the player height.
     val subtitleOffsetY: Float = 0f,
 
-    // Live captions (offline speech recognition + English to Persian translation)
+    // Live captions (offline speech recognition + English to Persian translation). Only the
+    // Persian translation is ever shown; there is no option to show the English text.
     val liveCaptionsEnabled: Boolean = false,
-    val liveCaptionsDisplayMode: LiveCaptionsDisplayMode = LiveCaptionsDisplayMode.DUAL,
     val liveCaptionsTextSize: Int = DEFAULT_LIVE_CAPTIONS_TEXT_SIZE,
     val liveCaptionsTextColor: Int = DEFAULT_LIVE_CAPTIONS_TEXT_COLOR,
     val liveCaptionsBackground: Boolean = true,

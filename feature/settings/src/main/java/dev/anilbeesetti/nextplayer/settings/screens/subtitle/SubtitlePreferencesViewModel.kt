@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.model.Font
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.base.MviViewModel
@@ -81,10 +80,6 @@ class SubtitlePreferencesViewModel(
 
             is SubtitlePreferencesUiEvent.ToggleLiveCaptions -> updatePreferences {
                 it.copy(liveCaptionsEnabled = !it.liveCaptionsEnabled)
-            }
-
-            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsDisplayMode -> updatePreferences {
-                it.copy(liveCaptionsDisplayMode = action.value)
             }
 
             is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextSize -> updatePreferences {
@@ -266,7 +261,6 @@ sealed interface SubtitlePreferenceDialog {
     data object SubtitleLanguageDialog : SubtitlePreferenceDialog
     data object SubtitleFontDialog : SubtitlePreferenceDialog
     data object SubtitleEncodingDialog : SubtitlePreferenceDialog
-    data object LiveCaptionsModeDialog : SubtitlePreferenceDialog
     data object LiveCaptionsColorDialog : SubtitlePreferenceDialog
     data object LiveCaptionsMirrorDialog : SubtitlePreferenceDialog
     data object LiveCaptionsTranslatorDialog : SubtitlePreferenceDialog
@@ -287,8 +281,6 @@ sealed interface SubtitlePreferencesUiEvent {
     data object ToggleUseSystemCaptionStyle : SubtitlePreferencesUiEvent
     data object ResetSubtitlePosition : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptions : SubtitlePreferencesUiEvent
-    data class UpdateLiveCaptionsDisplayMode(val value: LiveCaptionsDisplayMode) :
-        SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsTextSize(val value: Int) : SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsTextColor(val value: Int) : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptionsBackground : SubtitlePreferencesUiEvent

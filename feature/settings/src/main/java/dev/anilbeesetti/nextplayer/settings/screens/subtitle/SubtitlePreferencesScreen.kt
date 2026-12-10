@@ -36,7 +36,6 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.anilbeesetti.nextplayer.core.model.Font
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.R
@@ -306,30 +305,6 @@ private fun SubtitlePreferencesScreenContent(
                     }
                 }
 
-                SubtitlePreferenceDialog.LiveCaptionsModeDialog -> {
-                    OptionsDialog(
-                        text = stringResource(id = R.string.live_captions_display_mode),
-                        onDismissClick = {
-                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
-                        },
-                    ) {
-                        items(LiveCaptionsDisplayMode.entries.toTypedArray()) { mode ->
-                            RadioTextButton(
-                                text = stringResource(mode.labelRes()),
-                                selected = mode == state.preferences.liveCaptionsDisplayMode,
-                                onClick = {
-                                    onAction(
-                                        SubtitlePreferencesUiEvent.UpdateLiveCaptionsDisplayMode(
-                                            mode,
-                                        ),
-                                    )
-                                    onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
-                                },
-                            )
-                        }
-                    }
-                }
-
                 SubtitlePreferenceDialog.LiveCaptionsColorDialog -> {
                     OptionsDialog(
                         text = stringResource(id = R.string.live_captions_text_color),
@@ -465,12 +440,6 @@ private fun LiveCaptionsTranslator.labelRes(): Int = when (this) {
     LiveCaptionsTranslator.CTRANSLATE2 -> R.string.live_captions_translator_ct2
 }
 
-private fun LiveCaptionsDisplayMode.labelRes(): Int = when (this) {
-    LiveCaptionsDisplayMode.ORIGINAL -> R.string.live_captions_mode_original
-    LiveCaptionsDisplayMode.PERSIAN -> R.string.live_captions_mode_persian
-    LiveCaptionsDisplayMode.DUAL -> R.string.live_captions_mode_dual
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LiveCaptionsPreferences(
@@ -491,19 +460,6 @@ private fun LiveCaptionsPreferences(
             isChecked = enabled,
             onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptions) },
             isFirstItem = true,
-        )
-        ClickablePreferenceItem(
-            title = stringResource(id = R.string.live_captions_display_mode),
-            description = stringResource(prefs.liveCaptionsDisplayMode.labelRes()),
-            icon = NextIcons.Language,
-            enabled = enabled,
-            onClick = {
-                onAction(
-                    SubtitlePreferencesUiEvent.ShowDialog(
-                        SubtitlePreferenceDialog.LiveCaptionsModeDialog,
-                    ),
-                )
-            },
         )
         PreferenceSlider(
             title = stringResource(id = R.string.live_captions_text_size),

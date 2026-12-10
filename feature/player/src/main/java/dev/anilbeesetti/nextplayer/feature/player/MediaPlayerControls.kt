@@ -287,9 +287,7 @@ internal fun MediaPlayerControls(
                     videoZoomAndContentScaleState::onVideoContentScaleChanged,
                 liveCaptions = LiveCaptionsToggleState(
                     enabled = state.playerPreferences.liveCaptionsEnabled,
-                    mode = state.playerPreferences.liveCaptionsDisplayMode,
                     onEnabledChange = { onAction(PlayerAction.SetLiveCaptionsEnabled(it)) },
-                    onModeChange = { onAction(PlayerAction.SetLiveCaptionsDisplayMode(it)) },
                 ),
             )
         }

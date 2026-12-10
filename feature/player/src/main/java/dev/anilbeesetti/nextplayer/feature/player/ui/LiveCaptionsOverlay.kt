@@ -41,19 +41,17 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.CaptionTimeline
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelCatalog
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelGroup
-import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
 import dev.anilbeesetti.nextplayer.core.livecaptions.text.PersianText
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.ui.R
 import kotlinx.coroutines.delay
 
 /** How the user styled live captions (from player preferences). */
 data class LiveCaptionsStyle(
     val enabled: Boolean,
-    val mode: LiveCaptionsDisplayMode,
     val textSizeSp: Int,
     val textColor: Int,
     val background: Boolean,
@@ -93,10 +91,11 @@ fun LiveCaptionsOverlay(
         )
     }
 
-    val segment = CaptionTimeline.visibleAt(
+    // only Persian is ever shown: the English recognition never reaches the screen
+    val line = CaptionTimeline.persianAt(
         snapshot,
         positionMs,
-    )
+    )?.let(::captionLine)
     BoxWithConstraints(modifier) {
         Column(
             modifier = Modifier
@@ -124,9 +123,9 @@ fun LiveCaptionsOverlay(
                     onAction = controller::cancelDownload,
                 )
             }
-            if (segment != null) {
-                CaptionLines(
-                    segment,
+            if (line != null) {
+                PersianCaption(
+                    line,
                     style,
                 )
             }
@@ -230,106 +229,58 @@ private fun StatusChip(text: String, actionLabel: String? = null, onAction: () -
     }
 }
 
-/** The lines to show for [segment] in the chosen mode, each with its own direction. */
-internal fun captionLines(
-    segment: SubtitleSegment,
-    mode: LiveCaptionsDisplayMode,
-): List<CaptionLine> {
-    val original = segment.originalText
-    val isPersian = segment.language == CaptionLanguage.PERSIAN
-    val originalLine = if (isPersian) {
-        CaptionLine(
-            PersianText.forDisplay(original),
-            rtl = true,
-            pending = !segment.isFinal,
-        )
-    } else {
-        CaptionLine(
-            original,
-            rtl = false,
-            pending = !segment.isFinal,
-        )
-    }
-    // a draft's speculative translation (or a final's, until its own translation arrives) is
-    // shown as pending
-    val translation = segment.translatedText?.takeIf { it.isNotBlank() }
-        ?.let {
-            CaptionLine(
-                PersianText.forDisplay(it),
-                rtl = true,
-                pending = segment.status != SegmentStatus.DONE,
-            )
-        }
-    return when (mode) {
-        LiveCaptionsDisplayMode.ORIGINAL -> listOf(originalLine)
-
-        LiveCaptionsDisplayMode.PERSIAN -> when {
-            isPersian -> listOf(originalLine)
-
-            // the translation was skipped (a speculative one covers only part of the sentence),
-            // or an unknown language: show what was said
-            segment.language == CaptionLanguage.UNKNOWN ||
-                segment.status == SegmentStatus.TRANSLATION_SKIPPED ->
-                listOf(originalLine)
-
-            translation != null -> listOf(translation)
-
-            else -> emptyList() // English still being recognized / translated
-        }
-
-        LiveCaptionsDisplayMode.DUAL -> listOfNotNull(
-            originalLine,
-            translation,
-        )
-    }
+/**
+ * The Persian line to show for [segment], or null while it has no Persian text. The recognized
+ * English text is never shown. A draft's speculative translation (or a final's, until its own
+ * translation arrives) is shown as pending.
+ */
+internal fun captionLine(segment: SubtitleSegment): CaptionLine? = segment.persianText?.let {
+    CaptionLine(
+        PersianText.forDisplay(it),
+        pending = segment.status != SegmentStatus.DONE,
+    )
 }
 
-internal data class CaptionLine(val text: String, val rtl: Boolean, val pending: Boolean)
+internal data class CaptionLine(val text: String, val pending: Boolean)
 
 @Composable
-private fun CaptionLines(segment: SubtitleSegment, style: LiveCaptionsStyle) {
+private fun PersianCaption(line: CaptionLine, style: LiveCaptionsStyle) {
     val color = Color(style.textColor)
-    for (line in captionLines(
-        segment,
-        style.mode,
-    )) {
-        val direction = if (line.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-        CompositionLocalProvider(LocalLayoutDirection provides direction) {
-            Box(
-                modifier = if (style.background) {
-                    Modifier
-                        .background(
-                            Color.Black.copy(alpha = 0.6f),
-                            RoundedCornerShape(6.dp),
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            modifier = if (style.background) {
+                Modifier
+                    .background(
+                        Color.Black.copy(alpha = 0.6f),
+                        RoundedCornerShape(6.dp),
+                    )
+                    .padding(
+                        horizontal = 8.dp,
+                        vertical = 2.dp,
+                    )
+            } else {
+                Modifier
+            },
+        ) {
+            Text(
+                text = line.text,
+                style = TextStyle(
+                    color = if (line.pending) color.copy(alpha = 0.8f) else color,
+                    fontSize = style.textSizeSp.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    textDirection = TextDirection.Rtl,
+                    shadow = if (style.background) {
+                        null
+                    } else {
+                        Shadow(
+                            Color.Black,
+                            blurRadius = 6f,
                         )
-                        .padding(
-                            horizontal = 8.dp,
-                            vertical = 2.dp,
-                        )
-                } else {
-                    Modifier
-                },
-            ) {
-                Text(
-                    text = line.text,
-                    style = TextStyle(
-                        color = if (line.pending) color.copy(alpha = 0.8f) else color,
-                        fontSize = style.textSizeSp.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        textDirection = if (line.rtl) TextDirection.Rtl else TextDirection.Ltr,
-                        shadow = if (style.background) {
-                            null
-                        } else {
-                            Shadow(
-                                Color.Black,
-                                blurRadius = 6f,
-                            )
-                        },
-                    ),
-                    maxLines = 3,
-                )
-            }
+                    },
+                ),
+                maxLines = 3,
+            )
         }
     }
 }

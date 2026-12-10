@@ -2,6 +2,7 @@ package dev.anilbeesetti.nextplayer.core.livecaptions
 
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -192,6 +193,20 @@ object CaptionTimeline {
 
     /** Keep a caption readable at least this long (media time) after it ends or arrives. */
     const val HOLD_MS = 1_800L
+
+    /**
+     * The caption with Persian text to show at [positionMs]. Segments without Persian text yet
+     * (English still being recognized or translated, or a failed translation) are ignored, so the
+     * previous Persian line stays for its normal time instead of being replaced by English.
+     */
+    fun persianAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? = visibleAt(
+        CaptionSnapshot(
+            finals = snapshot.finals.filter { it.persianText != null },
+            draft = snapshot.draft?.takeIf { it.persianText != null },
+            generation = snapshot.generation,
+        ),
+        positionMs,
+    )
 
     fun visibleAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? {
         val draft = snapshot.draft

@@ -363,12 +363,8 @@
     <string name="cannot_move_to_same_folder">نمی‌توان به همان پوشه منتقل کرد</string>
     <!-- زیرنویس زنده -->
     <string name="live_captions">زیرنویس زنده</string>
-    <string name="live_captions_desc">گفتار روی خود دستگاه تشخیص داده و به‌صورت زیرنویس نمایش داده می‌شود؛ گفتار انگلیسی به فارسی ترجمه می‌شود</string>
+    <string name="live_captions_desc">گفتار انگلیسی روی خود دستگاه تشخیص داده می‌شود و فقط ترجمهٔ فارسی آن به‌صورت زیرنویس نمایش داده می‌شود</string>
     <string name="live_captions_offline_note">کاملاً آفلاین کار می‌کند. صدا هرگز از دستگاه خارج نمی‌شود.</string>
-    <string name="live_captions_display_mode">زبان زیرنویس</string>
-    <string name="live_captions_mode_original">متن اصلی</string>
-    <string name="live_captions_mode_persian">فارسی</string>
-    <string name="live_captions_mode_dual">متن اصلی + فارسی</string>
     <string name="live_captions_text_size">اندازهٔ متن زیرنویس</string>
     <string name="live_captions_text_color">رنگ متن زیرنویس</string>
     <string name="live_captions_background">پس‌زمینهٔ زیرنویس</string>
