@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.components.NextOutlinedTextField
 import dev.anilbeesetti.nextplayer.feature.player.extensions.getName
@@ -306,13 +305,8 @@ private fun Modifier.repeatingClickable(
     }
 }
 
-/** Live captions switch and caption language, shown in the subtitle panel. */
-data class LiveCaptionsToggleState(
-    val enabled: Boolean,
-    val mode: LiveCaptionsDisplayMode,
-    val onEnabledChange: (Boolean) -> Unit,
-    val onModeChange: (LiveCaptionsDisplayMode) -> Unit,
-)
+/** Live captions switch, shown in the subtitle panel. Captions are always shown in Persian. */
+data class LiveCaptionsToggleState(val enabled: Boolean, val onEnabledChange: (Boolean) -> Unit)
 
 @Composable
 private fun LiveCaptionsToggle(state: LiveCaptionsToggleState) {
@@ -341,20 +335,5 @@ private fun LiveCaptionsToggle(state: LiveCaptionsToggleState) {
             checked = state.enabled,
             onCheckedChange = null,
         )
-    }
-    if (state.enabled) {
-        LiveCaptionsDisplayMode.entries.forEach { mode ->
-            RadioButtonRow(
-                selected = state.mode == mode,
-                text = stringResource(
-                    when (mode) {
-                        LiveCaptionsDisplayMode.ORIGINAL -> R.string.live_captions_mode_original
-                        LiveCaptionsDisplayMode.PERSIAN -> R.string.live_captions_mode_persian
-                        LiveCaptionsDisplayMode.DUAL -> R.string.live_captions_mode_dual
-                    },
-                ),
-                onClick = { state.onModeChange(mode) },
-            )
-        }
     }
 }

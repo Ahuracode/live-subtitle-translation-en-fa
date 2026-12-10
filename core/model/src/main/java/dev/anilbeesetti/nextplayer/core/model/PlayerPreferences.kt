@@ -63,9 +63,9 @@ data class PlayerPreferences(
     // Vertical distance from the default subtitle spot, as a fraction of the player height.
     val subtitleOffsetY: Float = 0f,
 
-    // Live captions (offline speech recognition + English to Persian translation)
+    // Live captions (offline speech recognition + English to Persian translation). Only the
+    // Persian translation is ever shown; there is no option to show the English text.
     val liveCaptionsEnabled: Boolean = false,
-    val liveCaptionsDisplayMode: LiveCaptionsDisplayMode = LiveCaptionsDisplayMode.DUAL,
     val liveCaptionsTextSize: Int = DEFAULT_LIVE_CAPTIONS_TEXT_SIZE,
     val liveCaptionsTextColor: Int = DEFAULT_LIVE_CAPTIONS_TEXT_COLOR,
     val liveCaptionsBackground: Boolean = true,
@@ -73,6 +73,11 @@ data class PlayerPreferences(
     val liveCaptionsOffsetY: Float = DEFAULT_LIVE_CAPTIONS_OFFSET_Y,
     // Base URL of a mirror for the caption models (blank: the upstream hosts).
     val liveCaptionsModelMirror: String = "",
+    // Translate the sentence being spoken and show a Persian draft before it is final.
+    val liveCaptionsSpeculativeTranslation: Boolean = true,
+    val liveCaptionsTranslator: LiveCaptionsTranslator = LiveCaptionsTranslator.MARIAN_CPU,
+    // CTranslate2 model folder (absolute path), for LiveCaptionsTranslator.CTRANSLATE2.
+    val liveCaptionsCt2ModelDir: String = "",
 ) {
 
     companion object {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the live captions models listed in ModelCatalog.kt (same URLs, same pinned revisions)
 # into a directory laid out for the host tests, and checks every file against its SHA-256:
-#   <dir>/en-fa.tzf, silero_vad.onnx, tinylid.bin   (.gz downloads are decompressed)
+#   <dir>/en-fa.tzf, silero_vad.onnx   (.gz downloads are decompressed)
 #   <dir>/marian-en-fa/*  and  <dir>/marian -> marian-en-fa
 # Files already present with the right hash are kept, so a restored cache costs nothing.
 #
@@ -41,7 +41,7 @@ tmpl = re.search(r'fun marian\(.*?ModelFile\((.*?)\n    \)', src, re.S).group(1)
 for name, _bytes, sha in re.findall(r'marian\(\s*"([^"]+)",\s*([\d_]+),\s*"([0-9a-f]{64})",\s*\)', src):
     extra = {"name": name}
     rows.append((expand(arg(tmpl, "url"), extra), expand(arg(tmpl, "fileName"), extra), sha, "false", sha))
-if len(rows) < 7:
+if len(rows) < 6:
     raise SystemExit(f"ModelCatalog.kt: parsed only {len(rows)} models")
 for r in rows:
     if "$" in r[0] + r[1]:

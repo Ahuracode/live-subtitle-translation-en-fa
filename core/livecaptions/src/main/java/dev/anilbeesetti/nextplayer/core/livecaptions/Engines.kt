@@ -2,9 +2,11 @@ package dev.anilbeesetti.nextplayer.core.livecaptions
 
 import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrEvent
 import dev.anilbeesetti.nextplayer.core.livecaptions.asr.TinyAsrEngine
-import dev.anilbeesetti.nextplayer.core.livecaptions.lid.TinyLidEngine
+import dev.anilbeesetti.nextplayer.core.livecaptions.text.SentenceStabilizer
+import dev.anilbeesetti.nextplayer.core.livecaptions.translate.CTranslate2Translator
 import dev.anilbeesetti.nextplayer.core.livecaptions.translate.MarianTranslator
 import java.io.Closeable
+import java.io.File
 
 /** Streaming speech recognizer (tinyasr in the app; fakes in tests). */
 interface SpeechRecognizer : Closeable {
@@ -19,26 +21,46 @@ interface RecognizerSession : Closeable {
     val language: String?
 }
 
-/** Spoken language identification (tinylid in the app). */
-fun interface LanguageIdentifier {
-    fun predict(audio: FloatArray, offset: Int, count: Int): Map<String, Float>
-}
-
-/** Sentence translation English → Persian (Marian in the app). */
+/**
+ * Sentence translation English → Persian. Implementations: [MarianTranslator] (ONNX Runtime, the
+ * default and reference) and [CTranslate2Translator] (optional native build). Not called
+ * concurrently: the engine runs every translation on its single translation thread.
+ */
 fun interface SentenceTranslator {
     fun translate(sentence: String): String
+
+    /** Short name for latency logs, such as "marian-onnx/cpu". */
+    val label: String get() = javaClass.simpleName
+}
+
+/** Which [SentenceTranslator] the app loads. */
+enum class TranslatorBackend {
+    /** Marian on ONNX Runtime's CPU execution provider (default; recommended for INT8 models). */
+    MARIAN_ONNX_CPU,
+
+    /** Marian on ONNX Runtime with the NNAPI execution provider; nodes it cannot run use the CPU. */
+    MARIAN_ONNX_NNAPI,
+
+    /**
+     * CTranslate2 (C++ via JNI) on a model directory supplied by the user. Only in builds made
+     * with -Plivecaptions.ct2=true; otherwise, or when the model cannot be loaded, Marian on the
+     * CPU is used instead.
+     */
+    CTRANSLATE2,
 }
 
 /** Creates the engines from the downloaded models. Called on the threads that use them. */
 interface EngineFactory {
     fun createRecognizer(): SpeechRecognizer
-    fun createLanguageIdentifier(): LanguageIdentifier?
     fun createTranslator(): SentenceTranslator
 }
 
 /** Production engines on top of the JNI / ONNX Runtime wrappers. */
-class NativeEngineFactory(private val models: ModelFiles, private val config: LiveCaptionsConfig) :
-    EngineFactory {
+class NativeEngineFactory(
+    private val models: ModelFiles,
+    private val config: LiveCaptionsConfig,
+    private val log: (String, Throwable?) -> Unit = { _, _ -> },
+) : EngineFactory {
     override fun createRecognizer(): SpeechRecognizer {
         val engine = TinyAsrEngine.load(
             models.asrModel,
@@ -70,40 +92,33 @@ class NativeEngineFactory(private val models: ModelFiles, private val config: Li
         }
     }
 
-    override fun createLanguageIdentifier(): LanguageIdentifier? {
-        val lid = TinyLidEngine.load(models.lidModel)
-        return object : LanguageIdentifier, Closeable {
-            override fun predict(audio: FloatArray, offset: Int, count: Int) = lid.predict(
-                audio,
-                offset,
-                count,
-            )
-            override fun close() = lid.close()
-        }
-    }
-
     override fun createTranslator(): SentenceTranslator {
-        val t = MarianTranslator.load(
-            models.marianDir,
-            config.translationThreads,
-        )
-        return object : SentenceTranslator, Closeable {
-            override fun translate(sentence: String) = t.translate(
-                sentence,
-                beam = config.translationBeam,
-            )
-            override fun close() = t.close()
+        if (config.translatorBackend == TranslatorBackend.CTRANSLATE2) {
+            try {
+                return CTranslate2Translator.load(
+                    File(config.ct2ModelDir),
+                    threads = config.translationThreads,
+                    beam = config.translationBeam,
+                )
+            } catch (t: Throwable) {
+                log(
+                    "CTranslate2 unavailable, using Marian on the CPU instead",
+                    t,
+                )
+            }
         }
+        return MarianTranslator.load(
+            models.marianDir,
+            threads = config.translationThreads,
+            beam = config.translationBeam,
+            useNnapi = config.translatorBackend == TranslatorBackend.MARIAN_ONNX_NNAPI,
+            log = log,
+        )
     }
 }
 
 /** Where the downloaded models live on disk. */
-data class ModelFiles(
-    val asrModel: java.io.File,
-    val vadModel: java.io.File,
-    val lidModel: java.io.File,
-    val marianDir: java.io.File,
-)
+data class ModelFiles(val asrModel: File, val vadModel: File, val marianDir: File)
 
 /** Tunables, defaulting to values chosen for mid-range phones (see docs/LIVE_CAPTIONS.md). */
 data class LiveCaptionsConfig(
@@ -113,12 +128,14 @@ data class LiveCaptionsConfig(
     val lowCpu: Boolean = true,
     val translationThreads: Int = 2,
     val translationBeam: Int = 1,
-    /** Audio kept for language identification and session restarts. */
+    /** Which translator is loaded; see [TranslatorBackend]. */
+    val translatorBackend: TranslatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
+    /** CTranslate2 model directory (with source.spm / target.spm), for [TranslatorBackend.CTRANSLATE2]. */
+    val ct2ModelDir: String = "",
+    /** Audio kept for session restarts. */
     val ringSeconds: Int = 30,
     /** Audio re-fed to a restarted recognizer session so no word is cut at the boundary. */
     val overlapMs: Long = 1_500,
-    /** Language identification runs on at most this much speech. */
-    val lidWindowMs: Long = 8_000,
     /** At most this many sentences wait for translation; older ones are skipped. */
     val translationQueueCapacity: Int = 3,
     /** A sentence that ended this long before the newest audio is not worth translating anymore. */
@@ -128,8 +145,22 @@ data class LiveCaptionsConfig(
      * recognition starts [overlapMs] before the newest audio instead of seconds behind.
      */
     val maxStartBacklogMs: Long = 3_000,
-    /** Speech judged to be in an unsupported language for this long pauses recognition. */
-    val unsupportedPauseMs: Long = 15_000,
-    /** While paused for an unsupported language, the language is checked again this often. */
-    val unsupportedRecheckMs: Long = 5_000,
+    /** A pause longer than this closes a sentence (see [SentenceStabilizer]). */
+    val sentenceMaxGapMs: Long = SentenceStabilizer.DEFAULT_MAX_GAP_MS,
+    /** A sentence longer than this is split. */
+    val sentenceMaxMs: Long = SentenceStabilizer.DEFAULT_MAX_SENTENCE_MS,
+    /** A sentence with this many words is split. */
+    val sentenceMaxWords: Int = SentenceStabilizer.DEFAULT_MAX_WORDS,
+    /** A sentence with at least this many words closes at the next comma / semicolon / colon. */
+    val sentenceClauseCommitWords: Int = SentenceStabilizer.DEFAULT_CLAUSE_COMMIT_WORDS,
+    /**
+     * Translate the committed words of the sentence still being spoken and show the result as a
+     * Persian draft, replaced by the final translation (which reuses the draft when the sentence
+     * did not change).
+     */
+    val speculativeTranslation: Boolean = true,
+    /** A draft is translated only once it has this many committed words. */
+    val speculativeMinWords: Int = 3,
+    /** A draft is translated only after its words stayed unchanged this long (debounce). */
+    val speculativeDebounceMs: Long = 250,
 )

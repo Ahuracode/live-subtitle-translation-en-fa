@@ -15,7 +15,7 @@
 
 ### ۲. مدل‌ها و معماری تلگرام
 - **تشخیص گفتار:** [TinyASR](https://github.com/dkaraush/tinyasr) با مدل `en-fa` (معماری Zipformer2، حدود ۶۰ میلیون پارامتر). این همان موتور سبکی است که تلگرام برای تبدیل گفتار به متن روی دستگاه استفاده می‌کند.
-- **تشخیص زبان:** [TinyLID](https://github.com/dkaraush/tinylid)، همان موتور تشخیص زبان گفتار در تلگرام (بر پایهٔ Whisper Tiny Encoder، کوانتیزهٔ ۴ بیتی).
+- **تشخیص زبان:** حذف شده است. صدای ویدیوها همیشه انگلیسی است، پس زبان مبدأ ثابت `en` است و TinyLID دیگر نه دانلود، نه بارگذاری و نه اجرا می‌شود (جزئیات در [docs/LIVE_CAPTIONS_LATENCY.md](docs/LIVE_CAPTIONS_LATENCY.md)).
 - **معماری:** طراحی سیستم زیرنویس (تقسیم صدا به بخش‌ها با هم‌پوشانی، حذف کلمات تکراری در مرزها، اولویت دادن به موقعیت فعلی پخش، مدیریت session و thread، و اتصال زیرنویس به پخش‌کننده از طریق یک Host/Controller) از معماری زیرنویس تلگرام اندروید (`StoryCaptions`، `DictationAsr`، `DictationLid`، `CaptionsController`، `CaptionsView`) الگو گرفته است.
 - **نکته:** از تلگرام فقط به‌عنوان مرجع معماری و الگوریتم استفاده شده و **هیچ کدی از تلگرام کپی نشده است**؛ پیاده‌سازی کاملاً مستقل نوشته شده.
 
@@ -26,10 +26,10 @@
 
 ## امکانات
 
-- زیرنویس زندهٔ گفتار انگلیسی و فارسی هنگام پخش ویدیو
+- زیرنویس زندهٔ گفتار انگلیسی هنگام پخش ویدیو
 - ترجمهٔ زندهٔ انگلیسی به فارسی در سطح جمله (نه کلمه‌به‌کلمه)
-- تشخیص خودکار زبان با آستانهٔ اطمینان، بدون پرش بین زبان‌ها
-- سه حالت نمایش: **Original** (متن اصلی)، **Persian** (فقط فارسی)، **Dual** (هر دو با هم)
+- ترجمهٔ پیش‌نویس (speculative) جملهٔ در حال گفتن و بستن زودتر جمله‌ها برای تأخیر کمتر
+- **فقط زیرنویس فارسی:** متن انگلیسی هیچ‌وقت روی صفحه نمایش داده نمی‌شود؛ تا آماده شدن ترجمهٔ فارسی (پیش‌نویس یا نهایی) چیزی نشان داده نمی‌شود یا خط فارسی قبلی می‌ماند
 - پشتیبانی کامل راست‌به‌چپ (RTL) برای فارسی، با نمایش درست اعداد، علائم و کلمات لاتین
 - تنظیم اندازهٔ متن، رنگ، پس‌زمینهٔ نیمه‌شفاف و جای زیرنویس؛ زیرنویس از محدودهٔ ویدیو بیرون نمی‌زند
 - هماهنگ با pause، resume، seek و تغییر سرعت پخش (بر اساس زمان خود ویدیو، نه ساعت سیستم)
@@ -42,7 +42,6 @@
 | مدل | کاربرد | حجم تقریبی |
 |---|---|---|
 | TinyASR en-fa | تبدیل گفتار به متن | 28.7 MiB (فشرده) |
-| TinyLID | تشخیص زبان | 3.9 MiB (فشرده) |
 | Silero VAD | تشخیص صدای گفتار (داخل TinyASR) | حدود 2.3 MB |
 | Marian en-fa INT8 | ترجمهٔ انگلیسی به فارسی | حدود 117 MB |
 
@@ -54,10 +53,9 @@
 Video Player (Media3/ExoPlayer)
   → Audio Tap (PCM از خود decoder)
   → Resampler → PCM 16kHz Mono → Ring Buffer
-  → TinyASR (VAD + Streaming) → TinyLID
-  → Sentence Stabilizer
-      ├─ English → Marian EN-FA → Persian
-      └─ Persian → Display
+  → TinyASR (English only، VAD + Streaming)
+  → Sentence Stabilizer ─► draft + ترجمهٔ پیش‌نویس (speculative)
+  → SentenceTranslator (Marian EN-FA روی ONNX Runtime؛ اختیاری: NNAPI یا CTranslate2) → Persian
   → Subtitle Manager → Timestamp Sync → Live Subtitle Overlay
 ```
 
@@ -89,7 +87,6 @@ core/livecaptions/native/build-rust-libs.sh
 |---|---|
 | Next Player | GPL-3.0 |
 | TinyASR و مدل‌هایش | GPL-3.0-or-later |
-| TinyLID | GPL-3.0-or-later |
 | Silero VAD | MIT |
 | ONNX Runtime | MIT |
 | Marian en-fa | MIT (داده‌های آموزشی OpenSubtitles شرایط خود را دارند) |
@@ -97,6 +94,6 @@ core/livecaptions/native/build-rust-libs.sh
 ## قدردانی
 
 - [Anil Kumar Beesetti](https://github.com/anilbeesetti) برای Next Player
-- [dkaraush](https://github.com/dkaraush) برای TinyASR و TinyLID
+- [dkaraush](https://github.com/dkaraush) برای TinyASR (و TinyLID که در نسخه‌های قبلی استفاده می‌شد)
 - تیم تلگرام برای معماری الهام‌بخش زیرنویس
 - [omid1989ahmadi](https://huggingface.co/omid1989ahmadi) برای مدل Marian en-fa

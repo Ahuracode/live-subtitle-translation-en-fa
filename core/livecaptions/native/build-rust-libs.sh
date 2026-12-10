@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds the tinyasr and tinylid static libraries (Rust, GPL-3.0-or-later) for Android and puts
-# them, with their C headers, where core/livecaptions/build.gradle.kts looks for them:
-#   native/out/<abi>/libtinyasr.a, native/out/<abi>/libtinylid.a, native/out/include/*.h
+# Builds the tinyasr static library (Rust, GPL-3.0-or-later) for Android and puts it, with its C
+# header, where core/livecaptions/build.gradle.kts looks for it:
+#   native/out/<abi>/libtinyasr.a, native/out/include/tinyasr.h
+# (tinylid is no longer built: the speech is always English, so there is no language detection.)
 #
 # Needs: git, a Rust toolchain (rustup) with the Android targets:
 #   rustup target add aarch64-linux-android x86_64-linux-android
@@ -14,8 +15,6 @@ set -euo pipefail
 
 TINYASR_REPO=https://github.com/dkaraush/tinyasr.git
 TINYASR_COMMIT=529f4b15dcef77c7f05787aa0f056b9a29fc5dc5
-TINYLID_REPO=https://github.com/dkaraush/tinylid.git
-TINYLID_COMMIT=64739ceb84a49d2b57bf2b017ac5a70cb6659a4f
 
 here="$(cd "$(dirname "$0")" && pwd)"
 third_party="$here/third_party"
@@ -43,8 +42,7 @@ triple() {
 
 mkdir -p "$third_party" "$out/include"
 fetch "$TINYASR_REPO" "$TINYASR_COMMIT" "$third_party/tinyasr"
-fetch "$TINYLID_REPO" "$TINYLID_COMMIT" "$third_party/tinylid"
-cp "$third_party/tinyasr/include/tinyasr.h" "$third_party/tinylid/include/tinylid.h" "$out/include/"
+cp "$third_party/tinyasr/include/tinyasr.h" "$out/include/"
 
 for abi in "${abis[@]}"; do
   t="$(triple "$abi")"
@@ -57,8 +55,5 @@ for abi in "${abis[@]}"; do
   mkdir -p "$out/$abi"
   (cd "$third_party/tinyasr" && cargo build --release --features c-api "${target[@]}")
   cp "$third_party/tinyasr/target/$rel/libtinyasr.a" "$out/$abi/"
-  (cd "$third_party/tinylid" && cargo rustc --release --no-default-features --features c-api --lib \
-      --crate-type staticlib "${target[@]}")
-  cp "$third_party/tinylid/target/$rel/libtinylid.a" "$out/$abi/"
   echo "built $abi"
 done

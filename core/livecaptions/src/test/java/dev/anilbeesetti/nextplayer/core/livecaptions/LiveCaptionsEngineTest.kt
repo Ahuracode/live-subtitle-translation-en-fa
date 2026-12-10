@@ -52,7 +52,6 @@ class LiveCaptionsEngineTest {
         private val translate: (String) -> String = { "fa:$it" },
     ) : EngineFactory {
         override fun createRecognizer(): SpeechRecognizer = FakeRecognizer(persian)
-        override fun createLanguageIdentifier(): LanguageIdentifier? = null
         override fun createTranslator(): SentenceTranslator = SentenceTranslator { translate(it) }
     }
 
@@ -110,15 +109,24 @@ class LiveCaptionsEngineTest {
     }
 
     @Test
-    fun persianIsNotTranslated() {
+    fun speechIsAlwaysRecognizedAsEnglishAndTranslated() {
         val subtitles = SubtitleManager()
+        val sessions = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val factory = object : EngineFactory {
+            override fun createRecognizer(): SpeechRecognizer {
+                val inner = FakeRecognizer(persian = true)
+                return object : SpeechRecognizer by inner {
+                    override fun newSession(languages: String?, startLanguage: String?) =
+                        inner.newSession(
+                            languages,
+                            startLanguage,
+                        ).also { sessions += "$languages/$startLanguage" }
+                }
+            }
+            override fun createTranslator(): SentenceTranslator = SentenceTranslator { "fa:$it" }
+        }
         val engine = LiveCaptionsEngine(
-            Factory(
-                persian = true,
-                translate = {
-                    error("must not translate")
-                },
-            ),
+            factory,
             subtitles,
         )
         engine.start()
@@ -127,13 +135,16 @@ class LiveCaptionsEngineTest {
             seconds = 2,
             startUs = 0,
         )
-        waitFor { subtitles.current().finals.size == 2 }
+        waitFor { subtitles.current().finals.count { it.status == SegmentStatus.DONE } == 2 }
+        // no language detection: even Persian-looking text is treated as English and translated
         assertTrue(
             subtitles.current().finals.all {
-                it.language == CaptionLanguage.PERSIAN &&
-                    it.translatedText == null
+                it.language == CaptionLanguage.ENGLISH &&
+                    it.translatedText == "fa:${it.originalText}"
             },
         )
+        assertTrue(sessions.isNotEmpty())
+        assertTrue(sessions.all { it == "en/en" })
         engine.close()
     }
 
@@ -289,7 +300,6 @@ class LiveCaptionsEngineTest {
                 }
                 override fun close() {}
             }
-            override fun createLanguageIdentifier(): LanguageIdentifier? = null
             override fun createTranslator(): SentenceTranslator = SentenceTranslator { "fa:$it" }
         }
         val engine = LiveCaptionsEngine(
@@ -337,7 +347,6 @@ class LiveCaptionsEngineTest {
                 )
                 return FakeRecognizer()
             }
-            override fun createLanguageIdentifier(): LanguageIdentifier? = null
             override fun createTranslator(): SentenceTranslator = SentenceTranslator { it }
         }
         val engine = LiveCaptionsEngine(
@@ -375,7 +384,6 @@ class LiveCaptionsEngineTest {
                     }
                 override fun close() {}
             }
-            override fun createLanguageIdentifier(): LanguageIdentifier? = null
             override fun createTranslator(): SentenceTranslator = SentenceTranslator { it }
         }
         val engine = LiveCaptionsEngine(
@@ -399,8 +407,14 @@ class LiveCaptionsEngineTest {
         engine.close() // returns: both threads ended
     }
 
-    /** One long sentence "hola." of 1.8 s every 2 s of audio. */
-    private class LongWordRecognizer : SpeechRecognizer {
+    /**
+     * Words "w0 w1 …" without punctuation, one every 0.4 s of audio, "." on word [periodAfter];
+     * silence after word [lastWord].
+     */
+    private class WordRecognizer(
+        private val periodAfter: Int = Int.MAX_VALUE,
+        private val lastWord: Int = Int.MAX_VALUE,
+    ) : SpeechRecognizer {
         override val chunkMs = 100
         override fun newSession(languages: String?, startLanguage: String?) =
             object : RecognizerSession {
@@ -409,14 +423,16 @@ class LiveCaptionsEngineTest {
                 override fun push(pcm: FloatArray, offset: Int, count: Int): List<AsrEvent> {
                     samples += count
                     val out = ArrayList<AsrEvent>()
-                    while ((emitted + 1) * 32_000L <= samples) {
-                        val t = emitted * 2.0
+                    // a word is committed once 0.4 s of audio after its start was heard
+                    while (emitted <= lastWord && (emitted + 1) * 6_400L <= samples) {
+                        val t = emitted * 0.4
+                        val text = if (emitted == periodAfter) "w$emitted." else "w$emitted"
                         out += AsrEvent.Commit(
                             listOf(
                                 AsrWord(
-                                    "hola$emitted.",
-                                    t + 0.1,
-                                    t + 1.9,
+                                    text,
+                                    t,
+                                    t + 0.3,
                                 ),
                             ),
                         )
@@ -425,59 +441,155 @@ class LiveCaptionsEngineTest {
                     return out
                 }
                 override fun finish() = emptyList<AsrEvent>()
-                override val language: String? = null
+                override val language: String? = "en"
                 override fun close() {}
             }
         override fun close() {}
     }
 
-    @Test
-    fun unsupportedLanguagePausesAndResumesWhenSpeechIsSupportedAgain() {
-        val statuses = java.util.concurrent.CopyOnWriteArrayList<LiveCaptionsStatus>()
-        val spoken = java.util.concurrent.atomic.AtomicReference("es")
-        val factory = object : EngineFactory {
-            override fun createRecognizer(): SpeechRecognizer = LongWordRecognizer()
-            override fun createLanguageIdentifier() = LanguageIdentifier { _, _, _ ->
-                mapOf(
-                    spoken.get() to 0.97f,
-                    "fa" to 0.03f,
-                )
-            }
-            override fun createTranslator(): SentenceTranslator = SentenceTranslator { it }
+    private class CountingTranslator : SentenceTranslator {
+        val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        override fun translate(sentence: String): String {
+            calls += sentence
+            return "fa:$sentence"
         }
+    }
+
+    private fun wordsFactory(
+        translator: SentenceTranslator,
+        periodAfter: Int = Int.MAX_VALUE,
+        lastWord: Int = Int.MAX_VALUE,
+    ) = object : EngineFactory {
+        override fun createRecognizer(): SpeechRecognizer = WordRecognizer(
+            periodAfter,
+            lastWord,
+        )
+        override fun createTranslator(): SentenceTranslator = translator
+    }
+
+    @Test
+    fun theSentenceBeingSpokenGetsASpeculativePersianDraft() {
+        val subtitles = SubtitleManager()
+        val translator = CountingTranslator()
         val engine = LiveCaptionsEngine(
-            factory,
-            SubtitleManager(),
+            wordsFactory(
+                translator,
+                periodAfter = 6,
+            ),
+            subtitles,
             LiveCaptionsConfig(
-                unsupportedPauseMs = 2_000,
-                unsupportedRecheckMs = 1_000,
+                speculativeDebounceMs = 0,
                 maxStartBacklogMs = Long.MAX_VALUE,
             ),
-            onStatus = { statuses += it },
         )
         engine.start()
-        var t = 0L
-        repeat(12) {
-            feed(
-                engine,
-                seconds = 1,
-                startUs = t,
-            )
-            t += 1_000_000L
-            Thread.sleep(50)
-        }
-        waitFor { statuses.contains(LiveCaptionsStatus.UnsupportedLanguage) }
-        spoken.set("en")
-        repeat(6) {
-            feed(
-                engine,
-                seconds = 1,
-                startUs = t,
-            )
-            t += 1_000_000L
-            Thread.sleep(50)
-        }
-        waitFor { statuses.last() == LiveCaptionsStatus.Listening }
+        waitFor { engine.isReady }
+        // w0..w4 committed (w5 started at 2.0 s is not), no pause long enough to close it
+        feed(
+            engine,
+            seconds = 2,
+            startUs = 0,
+        )
+        waitFor { subtitles.current().draft?.translatedText == "fa:w0 w1 w2 w3 w4" }
+        val draft = subtitles.current().draft!!
+        assertEquals(
+            SegmentStatus.PARTIAL,
+            draft.status,
+        )
+        assertTrue(subtitles.current().finals.isEmpty())
+        // "w5 w6." ends the sentence: its final translation replaces the draft
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 2_000_000L,
+        )
+        waitFor { subtitles.current().finals.any { it.status == SegmentStatus.DONE } }
+        val final = subtitles.current().finals.single()
+        assertEquals(
+            "w0 w1 w2 w3 w4 w5 w6.",
+            final.originalText,
+        )
+        assertEquals(
+            "fa:w0 w1 w2 w3 w4 w5 w6.",
+            final.translatedText,
+        )
+        engine.close()
+    }
+
+    @Test
+    fun aPauseClosesTheSentenceAndReusesItsSpeculativeTranslation() {
+        val subtitles = SubtitleManager()
+        val translator = CountingTranslator()
+        val engine = LiveCaptionsEngine(
+            wordsFactory(
+                translator,
+                lastWord = 4,
+            ),
+            subtitles,
+            LiveCaptionsConfig(
+                speculativeDebounceMs = 0,
+                maxStartBacklogMs = Long.MAX_VALUE,
+            ),
+        )
+        engine.start()
+        waitFor { engine.isReady }
+        feed(
+            engine,
+            seconds = 2,
+            startUs = 0,
+        )
+        waitFor { subtitles.current().draft?.translatedText == "fa:w0 w1 w2 w3 w4" }
+        // one second without words: the 650 ms pause closes the sentence without punctuation,
+        // without waiting for an end-of-turn, and its draft translation is reused
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 2_000_000L,
+        )
+        waitFor { subtitles.current().finals.any { it.status == SegmentStatus.DONE } }
+        val final = subtitles.current().finals.single()
+        assertEquals(
+            "w0 w1 w2 w3 w4",
+            final.originalText,
+        )
+        assertEquals(
+            "fa:w0 w1 w2 w3 w4",
+            final.translatedText,
+        )
+        assertEquals(
+            1,
+            translator.calls.count { it == "w0 w1 w2 w3 w4" },
+        )
+        engine.close()
+    }
+
+    @Test
+    fun speculativeTranslationCanBeTurnedOff() {
+        val subtitles = SubtitleManager()
+        val translator = CountingTranslator()
+        val engine = LiveCaptionsEngine(
+            wordsFactory(
+                translator,
+                lastWord = 4,
+            ),
+            subtitles,
+            LiveCaptionsConfig(
+                speculativeTranslation = false,
+                maxStartBacklogMs = Long.MAX_VALUE,
+            ),
+        )
+        engine.start()
+        waitFor { engine.isReady }
+        feed(
+            engine,
+            seconds = 3,
+            startUs = 0,
+        )
+        waitFor { subtitles.current().finals.any { it.status == SegmentStatus.DONE } }
+        assertEquals(
+            listOf("w0 w1 w2 w3 w4"),
+            translator.calls.toList(),
+        )
         engine.close()
     }
 
@@ -520,8 +632,6 @@ class LiveCaptionsEngineTest {
                 }
             }
         }
-
-        override fun createLanguageIdentifier(): LanguageIdentifier? = null
 
         override fun createTranslator(): SentenceTranslator {
             created.incrementAndGet()

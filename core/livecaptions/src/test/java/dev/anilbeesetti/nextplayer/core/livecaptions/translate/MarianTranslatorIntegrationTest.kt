@@ -66,7 +66,10 @@ class MarianTranslatorIntegrationTest {
                         got,
                     ),
                 )
-                assertTrue("empty translation for: $en", got.isNotBlank())
+                assertTrue(
+                    "empty translation for: $en",
+                    got.isNotBlank(),
+                )
                 assertTrue(
                     "no Persian script in: $got",
                     got.any { it in '\u0600'..'\u06FF' },

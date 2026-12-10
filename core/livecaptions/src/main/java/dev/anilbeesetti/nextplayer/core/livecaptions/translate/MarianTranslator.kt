@@ -3,6 +3,7 @@ package dev.anilbeesetti.nextplayer.core.livecaptions.translate
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import dev.anilbeesetti.nextplayer.core.livecaptions.SentenceTranslator
 import java.io.Closeable
 import java.io.File
 import java.nio.FloatBuffer
@@ -16,6 +17,10 @@ import java.nio.LongBuffer
  * greedy (beam = 1, the cheapest) or a small beam search; both reuse the KV cache, so every step
  * after the first feeds one token.
  *
+ * The graphs run on ONNX Runtime's CPU execution provider by default (recommended for these INT8
+ * graphs), or with the NNAPI execution provider when asked for; a graph NNAPI cannot load falls
+ * back to the CPU (see [executionProvider]).
+ *
  * Not thread-safe: run every call on the single translation thread. Loaded once, kept while live
  * captions are on, closed when they are turned off.
  */
@@ -25,13 +30,25 @@ class MarianTranslator private constructor(
     private val decoder: OrtSession,
     private val decoderWithPast: OrtSession,
     val tokenizer: MarianTokenizer,
-) : Closeable {
+    private val defaultBeam: Int,
+    /** "cpu", "nnapi", or "nnapi+cpu" when only some graphs could use NNAPI. */
+    val executionProvider: String,
+) : SentenceTranslator,
+    Closeable {
+
+    override val label: String get() = "marian-onnx/$executionProvider"
+
+    /** Translates one sentence with the beam width given at load time. */
+    override fun translate(sentence: String): String = translate(
+        sentence,
+        beam = defaultBeam,
+    )
 
     private val layers: Int = decoderWithPast.inputNames.count { it.endsWith(".decoder.key") }
     private val decoderPresentNames = decoder.outputNames.filter { it.startsWith("present.") }
 
     /** Translates one sentence. [beam] 1: greedy. */
-    fun translate(text: String, beam: Int = 1, maxNewTokens: Int? = null): String {
+    fun translate(text: String, beam: Int, maxNewTokens: Int? = null): String {
         val src = tokenizer.encode(text)
         val limit = maxNewTokens ?: minOf(
             MarianTokenizer.MAX_LENGTH,
@@ -455,20 +472,52 @@ class MarianTranslator private constructor(
         /**
          * Loads the three graphs and the tokenizer from [dir] (the onnx-int8 folder).
          * [threads]: intra-op threads per graph; 2 keeps a phone responsive while playing video.
+         * [useNnapi]: add the NNAPI execution provider (ONNX Runtime runs the nodes NNAPI does
+         * not support on the CPU); a graph that cannot be created with it is loaded on the CPU.
          */
-        fun load(dir: File, threads: Int = 2): MarianTranslator {
+        fun load(
+            dir: File,
+            threads: Int = 2,
+            beam: Int = 1,
+            useNnapi: Boolean = false,
+            log: (String, Throwable?) -> Unit = { _, _ -> },
+        ): MarianTranslator {
             val env = OrtEnvironment.getEnvironment()
-            fun session(name: String): OrtSession = OrtSession.SessionOptions().use { options ->
-                options.setIntraOpNumThreads(threads)
-                options.setInterOpNumThreads(1)
-                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                env.createSession(
-                    File(
-                        dir,
-                        name,
-                    ).absolutePath,
-                    options,
-                )
+            val providers = HashSet<String>()
+            fun options(nnapi: Boolean) = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(threads)
+                setInterOpNumThreads(1)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                if (nnapi) addNnapi()
+            }
+            fun session(name: String): OrtSession {
+                val path = File(
+                    dir,
+                    name,
+                ).absolutePath
+                if (useNnapi) {
+                    try {
+                        return options(nnapi = true).use {
+                            env.createSession(
+                                path,
+                                it,
+                            )
+                        }
+                            .also { providers += "nnapi" }
+                    } catch (t: Throwable) {
+                        log(
+                            "NNAPI unavailable for $name, using the CPU",
+                            t,
+                        )
+                    }
+                }
+                return options(nnapi = false).use {
+                    env.createSession(
+                        path,
+                        it,
+                    )
+                }
+                    .also { providers += "cpu" }
             }
             // a failed load must not leak the graphs already loaded (tens of MB of native memory)
             val opened = ArrayList<OrtSession>(3)
@@ -487,6 +536,8 @@ class MarianTranslator private constructor(
                             TOKENIZER,
                         ),
                     ),
+                    defaultBeam = beam,
+                    executionProvider = providers.sorted().reversed().joinToString("+"),
                 )
             } catch (t: Throwable) {
                 opened.forEach { runCatching { it.close() } }

@@ -2,6 +2,7 @@ package dev.anilbeesetti.nextplayer.core.livecaptions
 
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,18 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     private val lock = Any()
     private val finals = ArrayList<SubtitleSegment>() // sorted by startTimeMs
     private var draft: SubtitleSegment? = null
+    private var draftTranslation: DraftTranslation? = null
+
+    /**
+     * Speculative translation of the committed words of the draft that starts at [startMs].
+     * [seq] grows with every request, so a late result never replaces a newer one.
+     */
+    data class DraftTranslation(
+        val seq: Long,
+        val generation: Int,
+        val startMs: Long,
+        val text: String,
+    )
 
     @Volatile
     var generation: Int = 0
@@ -28,6 +41,7 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     fun newGeneration(): Int = synchronized(lock) {
         generation++
         draft = null
+        draftTranslation = null
         publish()
         generation
     }
@@ -37,16 +51,48 @@ class SubtitleManager(private val maxSegments: Int = 400) {
         generation++
         finals.clear()
         draft = null
+        draftTranslation = null
         publish()
         generation
     }
 
+    /** Shows [segment] as the draft, with the speculative translation of its sentence, if any. */
     fun setDraft(segment: SubtitleSegment?) {
         synchronized(lock) {
             if (segment != null && segment.generation != generation) return
-            draft = segment
+            val translation = draftTranslation
+            draft = if (segment != null && translation != null &&
+                translation.startMs == segment.startTimeMs
+            ) {
+                segment.copy(translatedText = translation.text)
+            } else {
+                segment
+            }
             publish()
         }
+    }
+
+    /**
+     * Publishes a speculative translation of the draft's sentence. Rejected when it belongs to an
+     * older generation, or a newer translation of the same sentence is already there. Returns
+     * whether it was taken.
+     */
+    fun setDraftTranslation(translation: DraftTranslation): Boolean = synchronized(lock) {
+        if (translation.generation != generation) return false
+        val current = draftTranslation
+        if (current != null && current.startMs == translation.startMs &&
+            current.seq >= translation.seq
+        ) {
+            return false
+        }
+        draftTranslation = translation
+        draft?.let { d ->
+            if (d.startTimeMs == translation.startMs) {
+                draft = d.copy(translatedText = translation.text)
+                publish()
+            }
+        }
+        true
     }
 
     /**
@@ -147,6 +193,20 @@ object CaptionTimeline {
 
     /** Keep a caption readable at least this long (media time) after it ends or arrives. */
     const val HOLD_MS = 1_800L
+
+    /**
+     * The caption with Persian text to show at [positionMs]. Segments without Persian text yet
+     * (English still being recognized or translated, or a failed translation) are ignored, so the
+     * previous Persian line stays for its normal time instead of being replaced by English.
+     */
+    fun persianAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? = visibleAt(
+        CaptionSnapshot(
+            finals = snapshot.finals.filter { it.persianText != null },
+            draft = snapshot.draft?.takeIf { it.persianText != null },
+            generation = snapshot.generation,
+        ),
+        positionMs,
+    )
 
     fun visibleAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? {
         val draft = snapshot.draft

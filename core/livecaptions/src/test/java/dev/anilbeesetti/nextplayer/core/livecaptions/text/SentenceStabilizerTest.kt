@@ -82,6 +82,86 @@ class SentenceStabilizerTest {
     }
 
     @Test
+    fun closesAtClauseBoundaryOnceLongEnough() {
+        val s = SentenceStabilizer(clauseCommitWords = 4)
+        val out = s.onCommitted(words("so, when we got there, the door was locked and"))
+        // "so," is too short to stand alone; "there," closes the first clause
+        assertEquals(
+            listOf("so, when we got there,"),
+            out.map { it.joinToCaptionText() },
+        )
+        assertEquals(
+            "the door was locked and",
+            s.pendingWords.joinToCaptionText(),
+        )
+    }
+
+    @Test
+    fun silenceAfterTheLastWordClosesTheSentence() {
+        val s = SentenceStabilizer(maxGapMs = 600)
+        s.onCommitted(words("we should go now"))
+        val lastEnd = s.pendingWords.last().endMs
+        assertEquals(
+            null,
+            s.onSilence(lastEnd + 600),
+        )
+        assertEquals(
+            "we should go now",
+            s.onSilence(lastEnd + 601)?.joinToCaptionText(),
+        )
+        assertTrue(s.pendingWords.isEmpty())
+        assertEquals(
+            null,
+            s.onSilence(lastEnd + 5_000),
+        )
+    }
+
+    @Test
+    fun defaultsCloseSentencesSoonerThanBefore() {
+        val s = SentenceStabilizer()
+        // 0.7 s pause between words: closed by the default gap (was 1.2 s)
+        val out = s.onCommitted(
+            words(
+                "first part",
+                0,
+            ) + words(
+                "second part",
+                1_250,
+            ),
+        )
+        assertEquals(
+            listOf("first part"),
+            out.map { it.joinToCaptionText() },
+        )
+        // a run without punctuation is cut at 18 words at the latest (was 28)
+        val long = SentenceStabilizer()
+        val cut = long.onCommitted(
+            words(
+                (1..20).joinToString(" ") { "w$it" },
+                step = 200,
+            ),
+        )
+        assertEquals(
+            18,
+            cut.single().size,
+        )
+    }
+
+    @Test
+    fun wordsAreNeitherLostNorDuplicatedAcrossSplits() {
+        val s = SentenceStabilizer(
+            maxWords = 6,
+            clauseCommitWords = 3,
+        )
+        val input = words("a b, c d e f g, h i j k l m n. o p")
+        val out = s.onCommitted(input) + listOfNotNull(s.flush())
+        assertEquals(
+            input.map { it.text },
+            out.flatten().map { it.text },
+        )
+    }
+
+    @Test
     fun joinFlagAttachesWords() {
         val ws = listOf(
             CaptionWord(

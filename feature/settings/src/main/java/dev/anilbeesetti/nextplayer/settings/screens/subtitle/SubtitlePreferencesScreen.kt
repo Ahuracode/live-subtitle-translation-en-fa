@@ -36,7 +36,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.anilbeesetti.nextplayer.core.model.Font
-import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsDisplayMode
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.components.CancelButton
@@ -305,30 +305,6 @@ private fun SubtitlePreferencesScreenContent(
                     }
                 }
 
-                SubtitlePreferenceDialog.LiveCaptionsModeDialog -> {
-                    OptionsDialog(
-                        text = stringResource(id = R.string.live_captions_display_mode),
-                        onDismissClick = {
-                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
-                        },
-                    ) {
-                        items(LiveCaptionsDisplayMode.entries.toTypedArray()) { mode ->
-                            RadioTextButton(
-                                text = stringResource(mode.labelRes()),
-                                selected = mode == state.preferences.liveCaptionsDisplayMode,
-                                onClick = {
-                                    onAction(
-                                        SubtitlePreferencesUiEvent.UpdateLiveCaptionsDisplayMode(
-                                            mode,
-                                        ),
-                                    )
-                                    onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
-                                },
-                            )
-                        }
-                    }
-                }
-
                 SubtitlePreferenceDialog.LiveCaptionsColorDialog -> {
                     OptionsDialog(
                         text = stringResource(id = R.string.live_captions_text_color),
@@ -361,6 +337,43 @@ private fun SubtitlePreferencesScreenContent(
                         },
                         onDone = {
                             onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsModelMirror(it))
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                    )
+                }
+
+                SubtitlePreferenceDialog.LiveCaptionsTranslatorDialog -> {
+                    OptionsDialog(
+                        text = stringResource(id = R.string.live_captions_translator),
+                        onDismissClick = {
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                    ) {
+                        items(LiveCaptionsTranslator.entries.toTypedArray()) { translator ->
+                            RadioTextButton(
+                                text = stringResource(translator.labelRes()),
+                                selected = translator == state.preferences.liveCaptionsTranslator,
+                                onClick = {
+                                    onAction(
+                                        SubtitlePreferencesUiEvent.UpdateLiveCaptionsTranslator(
+                                            translator,
+                                        ),
+                                    )
+                                    onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                                },
+                            )
+                        }
+                    }
+                }
+
+                SubtitlePreferenceDialog.LiveCaptionsCt2DirDialog -> {
+                    LiveCaptionsCt2DirDialog(
+                        current = state.preferences.liveCaptionsCt2ModelDir,
+                        onDismiss = {
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                        onDone = {
+                            onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsCt2ModelDir(it))
                             onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
                         },
                     )
@@ -421,10 +434,10 @@ private val LIVE_CAPTION_COLORS = listOf(
     0xFFA5D6A7.toInt() to R.string.live_captions_color_green,
 )
 
-private fun LiveCaptionsDisplayMode.labelRes(): Int = when (this) {
-    LiveCaptionsDisplayMode.ORIGINAL -> R.string.live_captions_mode_original
-    LiveCaptionsDisplayMode.PERSIAN -> R.string.live_captions_mode_persian
-    LiveCaptionsDisplayMode.DUAL -> R.string.live_captions_mode_dual
+private fun LiveCaptionsTranslator.labelRes(): Int = when (this) {
+    LiveCaptionsTranslator.MARIAN_CPU -> R.string.live_captions_translator_marian_cpu
+    LiveCaptionsTranslator.MARIAN_NNAPI -> R.string.live_captions_translator_marian_nnapi
+    LiveCaptionsTranslator.CTRANSLATE2 -> R.string.live_captions_translator_ct2
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -447,19 +460,6 @@ private fun LiveCaptionsPreferences(
             isChecked = enabled,
             onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptions) },
             isFirstItem = true,
-        )
-        ClickablePreferenceItem(
-            title = stringResource(id = R.string.live_captions_display_mode),
-            description = stringResource(prefs.liveCaptionsDisplayMode.labelRes()),
-            icon = NextIcons.Language,
-            enabled = enabled,
-            onClick = {
-                onAction(
-                    SubtitlePreferencesUiEvent.ShowDialog(
-                        SubtitlePreferenceDialog.LiveCaptionsModeDialog,
-                    ),
-                )
-            },
         )
         PreferenceSlider(
             title = stringResource(id = R.string.live_captions_text_size),
@@ -505,6 +505,53 @@ private fun LiveCaptionsPreferences(
             valueRange = 0f..0.5f,
             onValueChange = { onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsOffset(it)) },
         )
+        PreferenceSwitch(
+            title = stringResource(id = R.string.live_captions_speculative),
+            description = stringResource(id = R.string.live_captions_speculative_desc),
+            icon = NextIcons.Language,
+            enabled = enabled,
+            isChecked = prefs.liveCaptionsSpeculativeTranslation,
+            onClick = {
+                onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsSpeculativeTranslation)
+            },
+        )
+        val translator = prefs.liveCaptionsTranslator
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_translator),
+            description = if (translator == LiveCaptionsTranslator.CTRANSLATE2 &&
+                !state.isCTranslate2Available
+            ) {
+                stringResource(id = R.string.live_captions_translator_ct2_unavailable)
+            } else {
+                stringResource(translator.labelRes())
+            },
+            icon = NextIcons.Language,
+            enabled = enabled,
+            onClick = {
+                onAction(
+                    SubtitlePreferencesUiEvent.ShowDialog(
+                        SubtitlePreferenceDialog.LiveCaptionsTranslatorDialog,
+                    ),
+                )
+            },
+        )
+        if (translator == LiveCaptionsTranslator.CTRANSLATE2) {
+            ClickablePreferenceItem(
+                title = stringResource(id = R.string.live_captions_ct2_dir),
+                description = prefs.liveCaptionsCt2ModelDir.ifBlank {
+                    stringResource(id = R.string.live_captions_ct2_dir_none)
+                },
+                icon = NextIcons.Folder,
+                enabled = enabled,
+                onClick = {
+                    onAction(
+                        SubtitlePreferencesUiEvent.ShowDialog(
+                            SubtitlePreferenceDialog.LiveCaptionsCt2DirDialog,
+                        ),
+                    )
+                },
+            )
+        }
         val mirror = prefs.liveCaptionsModelMirror
         ClickablePreferenceItem(
             title = stringResource(id = R.string.live_captions_mirror),
@@ -610,6 +657,36 @@ private fun LiveCaptionsMirrorDialog(
             DoneButton(
                 enabled = valid,
                 onClick = { onDone(url) },
+            )
+        },
+        dismissButton = { CancelButton(onClick = onDismiss) },
+    )
+}
+
+@Composable
+private fun LiveCaptionsCt2DirDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onDone: (String) -> Unit,
+) {
+    var path by rememberSaveable { mutableStateOf(current) }
+    NextDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.live_captions_ct2_dir)) },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = stringResource(R.string.live_captions_ct2_dir_desc))
+                NextOutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            DoneButton(
+                enabled = path.isBlank() || path.trim().startsWith("/"),
+                onClick = { onDone(path) },
             )
         },
         dismissButton = { CancelButton(onClick = onDismiss) },

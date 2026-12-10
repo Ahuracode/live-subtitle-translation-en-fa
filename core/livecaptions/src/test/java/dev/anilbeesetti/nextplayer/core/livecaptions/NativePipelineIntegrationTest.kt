@@ -5,7 +5,6 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.audio.PcmConverter
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.StreamingResampler
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelCatalog
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelManager
-import dev.anilbeesetti.nextplayer.core.livecaptions.lid.LanguageGate
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionWord
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
@@ -21,7 +20,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Real tinyasr / tinylid (host build of the JNI bridges) + real models + real speech.
+ * Real tinyasr (host build of the JNI bridge) + real models + real speech.
  * Skipped unless -Dlivecaptions.native.dir, -Dlivecaptions.models.dir and -Dlivecaptions.audio.dir
  * are set. Prints transcripts, WER and timings; asserts only loose bounds, since this runs on
  * whatever host CPU is available (numbers in docs/LIVE_CAPTIONS.md).
@@ -46,10 +45,6 @@ class NativePipelineIntegrationTest {
             vadModel = File(
                 modelsDir,
                 "silero_vad.onnx",
-            ),
-            lidModel = File(
-                modelsDir,
-                "tinylid.bin",
             ),
             marianDir = File(
                 modelsDir,
@@ -210,10 +205,6 @@ class NativePipelineIntegrationTest {
             ModelCatalog.VAD.installedSha256,
             ModelManager.sha256(models.vadModel),
         )
-        assertEquals(
-            ModelCatalog.LID.installedSha256,
-            ModelManager.sha256(models.lidModel),
-        )
         for (m in ModelCatalog.MARIAN_FILES) {
             assertEquals(
                 m.fileName,
@@ -326,51 +317,6 @@ class NativePipelineIntegrationTest {
         }
     }
 
-    @Test
-    fun identifiesSpokenLanguage() {
-        assumeAvailable()
-        val lid = NativeEngineFactory(
-            models,
-            LiveCaptionsConfig(),
-        ).createLanguageIdentifier()!!
-        var correct = 0
-        val cases =
-            (0..7).map { "ls${it}_16k.wav" to CaptionLanguage.ENGLISH } +
-                (0..7).map { "fa$it.wav" to CaptionLanguage.PERSIAN }
-        for ((name, expected) in cases) {
-            val pcm = to16kMono(
-                File(
-                    audioDir,
-                    name,
-                ),
-            )
-            val started = System.nanoTime()
-            val probs = lid.predict(
-                pcm,
-                0,
-                minOf(
-                    pcm.size,
-                    8 * 16_000,
-                ),
-            )
-            val ms = (System.nanoTime() - started) / 1e6
-            val (lang, p) = LanguageGate.classify(probs)
-            println(
-                "LID $name -> $lang p=%.2f (%.0f ms, top: %s)".format(
-                    p,
-                    ms,
-                    probs.entries.sortedByDescending {
-                        it.value
-                    }.take(3),
-                ),
-            )
-            if (lang == expected) correct++
-        }
-        (lid as java.io.Closeable).close()
-        println("LID accuracy $correct/${cases.size}")
-        assertTrue(correct >= cases.size - 2)
-    }
-
     /**
      * Whole pipeline as in the app: audio delivered in 20 ms buffers at [speed] × real time with
      * media timestamps, language gate, sentence stabilizer and translation. Checks that captions
@@ -394,6 +340,7 @@ class NativePipelineIntegrationTest {
                 ->
                 println("engine: $m ${t ?: ""}")
             },
+            perf = { println("perf: $it") },
         )
         engine.start()
         val pcm = to16kMono(
@@ -479,33 +426,6 @@ class NativePipelineIntegrationTest {
             } >=
                 finals.size / 2,
         )
-    }
-
-    @Test
-    fun pipelinePersianIsShownWithoutTranslation() {
-        assumeAvailable()
-        val finals = runPipeline(
-            "fa_long.wav",
-            speed = 2.0,
-        )
-        assertTrue(finals.isNotEmpty())
-        assertTrue(
-            finals.count {
-                it.language == CaptionLanguage.PERSIAN && it.translatedText == null
-            } >=
-                finals.size * 2 / 3,
-        )
-    }
-
-    @Test
-    fun pipelineMixedLanguages() {
-        assumeAvailable()
-        val finals = runPipeline(
-            "mixed.wav",
-            speed = 2.0,
-        )
-        assertTrue(finals.any { it.language == CaptionLanguage.ENGLISH })
-        assertTrue(finals.any { it.language == CaptionLanguage.PERSIAN })
     }
 
     @Test
