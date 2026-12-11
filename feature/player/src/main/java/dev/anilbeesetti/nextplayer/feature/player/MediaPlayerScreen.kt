@@ -227,6 +227,7 @@ internal fun MediaPlayerContent(
                     textColor = playerPreferences.liveCaptionsTextColor,
                     background = playerPreferences.liveCaptionsBackground,
                     offsetY = playerPreferences.liveCaptionsOffsetY,
+                    showEnglishDebug = playerPreferences.liveCaptionsShowEnglishDebug,
                 ),
                 onDisableLiveCaptions = { onAction(PlayerAction.SetLiveCaptionsEnabled(false)) },
             )

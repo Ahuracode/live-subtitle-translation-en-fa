@@ -41,9 +41,11 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.CaptionTimeline
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelCatalog
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelGroup
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
 import dev.anilbeesetti.nextplayer.core.livecaptions.text.PersianText
 import dev.anilbeesetti.nextplayer.core.ui.R
@@ -57,6 +59,11 @@ data class LiveCaptionsStyle(
     val background: Boolean,
     /** Distance from the bottom of the video, as a fraction of its height. */
     val offsetY: Float,
+    /**
+     * Debug option (off by default): also show the recognized English text, to test speech
+     * recognition apart from translation. Never on in normal use: captions are Persian only.
+     */
+    val showEnglishDebug: Boolean = false,
 )
 
 /**
@@ -75,6 +82,7 @@ fun LiveCaptionsOverlay(
     if (!style.enabled) return
     val snapshot by controller.captions.collectAsStateWithLifecycle()
     val status by controller.status.collectAsStateWithLifecycle()
+    val translatorStatus by controller.translatorStatus.collectAsStateWithLifecycle()
     var positionMs by remember { mutableLongStateOf(player.currentPosition) }
     LaunchedEffect(player) {
         while (true) {
@@ -91,11 +99,35 @@ fun LiveCaptionsOverlay(
         )
     }
 
-    // only Persian is ever shown: the English recognition never reaches the screen
+    // only Persian is shown (the English recognition reaches the screen only in the debug mode)
     val line = CaptionTimeline.persianAt(
         snapshot,
         positionMs,
     )?.let(::captionLine)
+    val english = if (style.showEnglishDebug) {
+        CaptionTimeline.visibleAt(
+            snapshot,
+            positionMs,
+        )?.originalText
+    } else {
+        null
+    }
+    // why the screen shows no Persian line, logged once per change (verbose log only)
+    val hiddenReason = if (line == null && controller.logger.verbose) {
+        CaptionTimeline.hiddenReason(
+            snapshot,
+            positionMs,
+        )
+    } else {
+        null
+    }
+    LaunchedEffect(hiddenReason) {
+        hiddenReason?.let { reason ->
+            controller.logger.d(CaptionsLogger.Stage.OVERLAY) {
+                "no Persian line at ${positionMs}ms: $reason"
+            }
+        }
+    }
     BoxWithConstraints(modifier) {
         Column(
             modifier = Modifier
@@ -111,6 +143,9 @@ fun LiveCaptionsOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            translatorStatusText(translatorStatus)?.let { text ->
+                StatusChip(text = text)
+            }
             statusText(status)?.let { text ->
                 StatusChip(
                     text = text,
@@ -122,6 +157,9 @@ fun LiveCaptionsOverlay(
                     },
                     onAction = controller::cancelDownload,
                 )
+            }
+            if (english != null) {
+                EnglishDebugCaption(english)
             }
             if (line != null) {
                 PersianCaption(
@@ -181,11 +219,38 @@ private fun statusText(status: LiveCaptionsStatus): String? = when (status) {
         else -> stringResource(R.string.live_captions_error_load)
     }
 
-    LiveCaptionsStatus.UnsupportedLanguage -> stringResource(
-        R.string.live_captions_language_unsupported,
-    )
-
     else -> null
+}
+
+/** The translator's trouble, shown apart from the recognizer's status (which may say "listening"). */
+@Composable
+private fun translatorStatusText(status: TranslatorStatus): String? = when (status) {
+    is TranslatorStatus.LoadFailed -> stringResource(R.string.live_captions_error_translator_load)
+    is TranslatorStatus.Failing -> stringResource(R.string.live_captions_error_translation)
+    else -> null
+}
+
+/** Debug only: the recognized English text, small and left-to-right, above the Persian line. */
+@Composable
+private fun EnglishDebugCaption(text: String) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(
+            text = "EN: $text",
+            modifier = Modifier
+                .background(
+                    Color.Black.copy(alpha = 0.5f),
+                    RoundedCornerShape(4.dp),
+                )
+                .padding(
+                    horizontal = 6.dp,
+                    vertical = 1.dp,
+                ),
+            color = Color(0xFFB0BEC5),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+    }
 }
 
 @Composable

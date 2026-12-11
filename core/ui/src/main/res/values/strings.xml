@@ -647,7 +647,6 @@
     <string name="live_captions_color_yellow">Yellow</string>
     <string name="live_captions_color_cyan">Cyan</string>
     <string name="live_captions_color_green">Green</string>
-    <string name="live_captions_language_unsupported">Speech is not in English or Persian. Live captions are paused.</string>
     <string name="live_captions_error_runtime">Live captions stopped because of an error. Turn them off and on again.</string>
     <string name="live_captions_error_space">Not enough storage for the caption models</string>
     <string name="live_captions_error_import">Some model files did not match and were not used: %1$s</string>
@@ -655,7 +654,7 @@
     <string name="live_captions_mirror_default">Default (GitHub and Hugging Face)</string>
     <string name="live_captions_mirror_desc">Base address of a mirror that has the same model files (for example https://example.org/models). Every file is still checked against its fixed SHA-256. Leave empty for the default hosts.</string>
     <string name="live_captions_import">Import models from a folder</string>
-    <string name="live_captions_import_desc">Pick a folder that has the model files you downloaded elsewhere (en-fa.tzf, silero_vad.onnx, tinylid.bin, marian-en-fa files; .gz is accepted)</string>
+    <string name="live_captions_import_desc">Pick a folder that has the model files you downloaded elsewhere (en-fa.tzf, silero_vad.onnx, marian-en-fa files; .gz is accepted)</string>
     <string name="live_captions_import_running">Importing and checking models…</string>
     <string name="live_captions_import_complete">All models are installed</string>
     <string name="live_captions_import_partial">Imported %1$d files; %2$d models are still missing</string>
@@ -686,4 +685,23 @@
     <string name="logs_empty">Nothing recorded for this filter</string>
     <string name="logs_line_count">%1$d lines</string>
     <string name="logs_truncated">Showing the first %1$d lines; narrow the filter to see more.</string>
+    <string name="live_captions_error_translator_load">Translation model could not be loaded: no captions can be shown. Check the models or the log (Settings › System logs).</string>
+    <string name="live_captions_error_translation">Translation is failing: captions cannot be shown. See the log (Settings › System logs).</string>
+    <string name="live_captions_debug_english">Show English text (debug)</string>
+    <string name="live_captions_debug_english_desc">Also show the recognized English text, to test speech recognition apart from translation</string>
+    <string name="live_captions_logging">Live captions log</string>
+    <string name="live_captions_verbose_logging">Detailed logging</string>
+    <string name="live_captions_verbose_logging_desc">Log every draft translation, why a caption is hidden and the caption text. Off: errors and main events only. Shown in Settings › System logs</string>
+    <string name="live_captions_close">Close</string>
+    <string name="live_captions_setup_title">Get the live captions models</string>
+    <string name="live_captions_setup_message">To use the app, the speech recognition and English to Persian translation models must be installed on the device once (download size: %1$s). All processing then runs offline on the phone.</string>
+    <string name="live_captions_setup_download">Download models (%1$s)</string>
+    <string name="live_captions_setup_import">Import models from a folder</string>
+    <string name="live_captions_setup_data_warning">The models are about %1$s to download and may use your mobile data. Continue?</string>
+    <string name="live_captions_setup_continue">Continue</string>
+    <string name="live_captions_setup_failed">Installing the models failed.</string>
+    <string name="live_captions_setup_import_failed">Import failed: the chosen folder does not have every required model with the right checksum.</string>
+    <string name="live_captions_setup_retry">Try again</string>
+    <string name="live_captions_setup_checking">Checking the models…</string>
+    <string name="live_captions_setup_files">Required files: en-fa.tzf, silero_vad.onnx, and the marian-en-fa files (encoder_model_quantized.onnx, decoder_model_quantized.onnx, decoder_with_past_model_quantized.onnx, tokenizer_source.json). .gz is accepted.</string>
 </resources>

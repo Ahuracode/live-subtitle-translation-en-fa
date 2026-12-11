@@ -1188,6 +1188,12 @@ class PlayerService : MediaSessionService() {
         }
         serviceScope.launch {
             preferencesRepository.playerPreferences
+                .map { it.liveCaptionsVerboseLogging }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setVerboseLogging(it) }
+        }
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
                 .map { it.liveCaptionsEnabled }
                 .distinctUntilChanged()
                 .collect { enabled ->

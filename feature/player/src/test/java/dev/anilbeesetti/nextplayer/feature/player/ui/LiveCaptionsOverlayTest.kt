@@ -74,7 +74,7 @@ class LiveCaptionsOverlayTest {
     }
 
     @Test
-    fun aFailedOrSkippedTranslationShowsNothing() {
+    fun aFailedOrSkippedTranslationShowsNoEnglishButKeepsItsDraftPersian() {
         assertNull(
             captionLine(
                 segment(
@@ -83,15 +83,16 @@ class LiveCaptionsOverlayTest {
                 ),
             ),
         )
-        // a skipped sentence keeps only a speculative prefix translation: not shown either
-        assertNull(
+        // a skipped sentence keeps the draft translation it showed, still as pending
+        assertEquals(
+            true,
             captionLine(
                 segment(
                     "We should go now.",
                     "باید برویم",
                     status = SegmentStatus.TRANSLATION_SKIPPED,
                 ),
-            ),
+            )?.pending,
         )
     }
 

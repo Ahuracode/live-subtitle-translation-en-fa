@@ -402,7 +402,6 @@
     <string name="live_captions_color_yellow">زرد</string>
     <string name="live_captions_color_cyan">فیروزه‌ای</string>
     <string name="live_captions_color_green">سبز</string>
-    <string name="live_captions_language_unsupported">گفتار به زبان انگلیسی یا فارسی نیست. زیرنویس زنده متوقف شد.</string>
     <string name="live_captions_error_runtime">زیرنویس زنده به خاطر یک خطا متوقف شد. آن را خاموش و دوباره روشن کنید.</string>
     <string name="live_captions_error_space">فضای خالی کافی برای مدل‌های زیرنویس وجود ندارد</string>
     <string name="live_captions_error_import">بعضی از فایل‌های مدل مطابقت نداشتند و استفاده نشدند: %1$s</string>
@@ -410,7 +409,7 @@
     <string name="live_captions_mirror_default">پیش‌فرض (GitHub و Hugging Face)</string>
     <string name="live_captions_mirror_desc">نشانی پایه یک سرور آینه که همین فایل‌های مدل را دارد (مثلاً https://example.org/models). هر فایل همچنان با SHA-256 ثابت خودش بررسی می‌شود. برای سرورهای پیش‌فرض خالی بگذارید.</string>
     <string name="live_captions_import">وارد کردن مدل‌ها از یک پوشه</string>
-    <string name="live_captions_import_desc">پوشه‌ای را انتخاب کنید که فایل‌های مدلِ دانلودشده در جای دیگر در آن است (en-fa.tzf، silero_vad.onnx، tinylid.bin و فایل‌های marian-en-fa؛ فایل .gz هم قبول است)</string>
+    <string name="live_captions_import_desc">پوشه‌ای را انتخاب کنید که فایل‌های مدلِ دانلودشده در جای دیگر در آن است (en-fa.tzf، silero_vad.onnx و فایل‌های marian-en-fa؛ فایل .gz هم قبول است)</string>
     <string name="live_captions_import_running">در حال وارد کردن و بررسی مدل‌ها…</string>
     <string name="live_captions_import_complete">همه مدل‌ها نصب شده‌اند</string>
     <string name="live_captions_import_partial">%1$d فایل وارد شد؛ %2$d مدل هنوز موجود نیست</string>
@@ -441,4 +440,23 @@
     <string name="logs_empty">برای این فیلتر چیزی ثبت نشده</string>
     <string name="logs_line_count">%1$d خط</string>
     <string name="logs_truncated">فقط %1$d خط اول نمایش داده می‌شود؛ فیلتر را محدودتر کن.</string>
+    <string name="live_captions_error_translator_load">مدل ترجمه بارگذاری نشد؛ زیرنویسی نمایش داده نمی‌شود. مدل‌ها یا گزارش را بررسی کنید (تنظیمات › لاگ سیستم).</string>
+    <string name="live_captions_error_translation">ترجمه با خطا روبه‌رو است؛ زیرنویس نمایش داده نمی‌شود. گزارش را ببینید (تنظیمات › لاگ سیستم).</string>
+    <string name="live_captions_debug_english">نمایش متن انگلیسی (اشکال‌زدایی)</string>
+    <string name="live_captions_debug_english_desc">متن انگلیسیِ تشخیص‌داده‌شده هم نمایش داده شود تا تشخیص گفتار جدا از ترجمه آزموده شود</string>
+    <string name="live_captions_logging">گزارش زیرنویس زنده</string>
+    <string name="live_captions_verbose_logging">گزارش‌گیری مفصل</string>
+    <string name="live_captions_verbose_logging_desc">هر ترجمهٔ پیش‌نویس، دلیل پنهان ماندن زیرنویس و متن زیرنویس ثبت شود. خاموش: فقط خطاها و رویدادهای اصلی. در تنظیمات › لاگ سیستم دیده می‌شود</string>
+    <string name="live_captions_close">بستن</string>
+    <string name="live_captions_setup_title">دریافت مدل‌های زیرنویس زنده</string>
+    <string name="live_captions_setup_message">برای استفاده از برنامه، مدل‌های تشخیص گفتار و ترجمهٔ انگلیسی به فارسی باید یک بار روی دستگاه نصب شوند (حجم دانلود: %1$s). همهٔ پردازش به‌صورت آفلاین روی گوشی انجام می‌شود.</string>
+    <string name="live_captions_setup_download">دانلود مدل‌ها (%1$s)</string>
+    <string name="live_captions_setup_import">وارد کردن مدل‌ها از یک پوشه</string>
+    <string name="live_captions_setup_data_warning">دانلود مدل‌ها حدود %1$s حجم دارد و ممکن است از بستهٔ اینترنت همراه شما کم شود. ادامه می‌دهید؟</string>
+    <string name="live_captions_setup_continue">ادامه</string>
+    <string name="live_captions_setup_failed">نصب مدل‌ها ناموفق بود.</string>
+    <string name="live_captions_setup_import_failed">وارد کردن ناموفق بود: پوشهٔ انتخاب‌شده همهٔ مدل‌های لازم را با چکسام درست ندارد.</string>
+    <string name="live_captions_setup_retry">تلاش دوباره</string>
+    <string name="live_captions_setup_checking">در حال بررسی مدل‌ها…</string>
+    <string name="live_captions_setup_files">فایل‌های لازم: en-fa.tzf، silero_vad.onnx و فایل‌های marian-en-fa (encoder_model_quantized.onnx، decoder_model_quantized.onnx، decoder_with_past_model_quantized.onnx، tokenizer_source.json). فایل .gz هم قبول است.</string>
 </resources>

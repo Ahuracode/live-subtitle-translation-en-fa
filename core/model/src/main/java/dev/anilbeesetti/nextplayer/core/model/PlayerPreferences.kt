@@ -78,6 +78,10 @@ data class PlayerPreferences(
     val liveCaptionsTranslator: LiveCaptionsTranslator = LiveCaptionsTranslator.MARIAN_CPU,
     // CTranslate2 model folder (absolute path), for LiveCaptionsTranslator.CTRANSLATE2.
     val liveCaptionsCt2ModelDir: String = "",
+    // Debug: also show the recognized English text (tests recognition apart from translation).
+    val liveCaptionsShowEnglishDebug: Boolean = false,
+    // Detailed live captions log (every draft, overlay decisions, caption text).
+    val liveCaptionsVerboseLogging: Boolean = false,
 ) {
 
     companion object {
