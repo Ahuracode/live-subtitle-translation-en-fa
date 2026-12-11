@@ -596,7 +596,12 @@ class LiveCaptionsEngineTest {
             seconds = 2,
             startUs = 0,
         )
-        assertTrue(speculativeFinished.await(5, TimeUnit.SECONDS))
+        assertTrue(
+            speculativeFinished.await(
+                5,
+                TimeUnit.SECONDS,
+            ),
+        )
         waitFor { subtitles.current().draft?.translatedText == "ترجمه موقت" }
 
         feed(
