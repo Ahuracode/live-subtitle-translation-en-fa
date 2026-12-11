@@ -415,4 +415,30 @@
     <string name="live_captions_import_complete">همه مدل‌ها نصب شده‌اند</string>
     <string name="live_captions_import_partial">%1$d فایل وارد شد؛ %2$d مدل هنوز موجود نیست</string>
     <string name="live_captions_import_failed">این فایل‌ها مطابقت نداشتند و استفاده نشدند: %1$s</string>
+    <!-- گزارش سیستم (صفحه‌ی عیب‌یابی) -->
+    <string name="logs_name">لاگ سیستم</string>
+    <string name="logs_description">اطلاعات دستگاه، رویدادهای برنامه، گزارش کرش و خروجی فایل لاگ</string>
+    <string name="logs_title">لاگ سیستم</string>
+    <string name="logs_refresh">به‌روزرسانی</string>
+    <string name="logs_auto_refresh">به‌روزرسانی خودکار</string>
+    <string name="logs_save_txt">ذخیره در فایل txt</string>
+    <string name="logs_saved">فایل لاگ ذخیره شد</string>
+    <string name="logs_save_failed">نوشتن فایل لاگ ناموفق بود</string>
+    <string name="logs_share">ارسال لاگ</string>
+    <string name="logs_copy">کپی لاگ</string>
+    <string name="logs_copied">لاگ در کلیپ‌بورد کپی شد</string>
+    <string name="logs_clear">پاک‌کردن لاگ</string>
+    <string name="logs_clear_confirm">رویدادهای حافظه و گزارش‌های کرش ذخیره‌شده حذف شوند؟</string>
+    <string name="logs_search_hint">جست‌وجو در لاگ</string>
+    <string name="logs_filter_all">همه</string>
+    <string name="logs_filter_warnings">هشدار به بالا</string>
+    <string name="logs_filter_errors">فقط خطاها</string>
+    <string name="logs_device">دستگاه</string>
+    <string name="logs_events">رویدادهای برنامه</string>
+    <string name="logs_crashes">گزارش کرش</string>
+    <string name="logs_logcat">لاگ‌کت</string>
+    <string name="logs_no_crashes">هیچ گزارش کرشی ثبت نشده</string>
+    <string name="logs_empty">برای این فیلتر چیزی ثبت نشده</string>
+    <string name="logs_line_count">%1$d خط</string>
+    <string name="logs_truncated">فقط %1$d خط اول نمایش داده می‌شود؛ فیلتر را محدودتر کن.</string>
 </resources>

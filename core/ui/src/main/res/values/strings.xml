@@ -660,4 +660,30 @@
     <string name="live_captions_import_complete">All models are installed</string>
     <string name="live_captions_import_partial">Imported %1$d files; %2$d models are still missing</string>
     <string name="live_captions_import_failed">These files did not match and were not used: %1$s</string>
+    <!-- System logs (diagnostics screen) -->
+    <string name="logs_name">System logs</string>
+    <string name="logs_description">Device info, app events, crash reports and logbook export</string>
+    <string name="logs_title">System logs</string>
+    <string name="logs_refresh">Refresh</string>
+    <string name="logs_auto_refresh">Auto refresh</string>
+    <string name="logs_save_txt">Save .txt</string>
+    <string name="logs_saved">Log file saved</string>
+    <string name="logs_save_failed">Could not write the log file</string>
+    <string name="logs_share">Share logs</string>
+    <string name="logs_copy">Copy logs</string>
+    <string name="logs_copied">Logs copied to the clipboard</string>
+    <string name="logs_clear">Clear logs</string>
+    <string name="logs_clear_confirm">Delete the in-memory events and the saved crash reports?</string>
+    <string name="logs_search_hint">Search logs</string>
+    <string name="logs_filter_all">All</string>
+    <string name="logs_filter_warnings">Warnings+</string>
+    <string name="logs_filter_errors">Errors</string>
+    <string name="logs_device">Device</string>
+    <string name="logs_events">App events</string>
+    <string name="logs_crashes">Crash reports</string>
+    <string name="logs_logcat">Logcat</string>
+    <string name="logs_no_crashes">No crash report was recorded</string>
+    <string name="logs_empty">Nothing recorded for this filter</string>
+    <string name="logs_line_count">%1$d lines</string>
+    <string name="logs_truncated">Showing the first %1$d lines; narrow the filter to see more.</string>
 </resources>
