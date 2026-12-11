@@ -6,11 +6,16 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrWord
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.CaptionsAudioSink
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.PcmRingBuffer
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.StreamingResampler.Companion.TARGET_SAMPLE_RATE
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Event
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Level
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Stage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionWord
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.text.OverlapDeduplicator
 import dev.anilbeesetti.nextplayer.core.livecaptions.text.PersianText
 import dev.anilbeesetti.nextplayer.core.livecaptions.text.SentenceStabilizer
@@ -36,8 +41,10 @@ import kotlin.math.abs
  * translated.
  *
  * Latency: a sentence closes early (short pause, clause boundary, see [SentenceStabilizer]), and
- * while it is still being spoken its committed words are translated speculatively and shown as a
- * Persian draft. Speculative requests are versioned (a newer one replaces an older one that has
+ * while it is still being spoken its words (committed ones plus tinyasr's "open" partial words,
+ * which are settled but not committed yet) are translated speculatively and shown as a Persian
+ * draft. tinyasr commits words late (often 5-15 s after they were spoken, at the end of a turn),
+ * so translating committed words only would leave the Persian-only screen empty during speech. Speculative requests are versioned (a newer one replaces an older one that has
  * not started, and a result never overwrites a newer one: [SubtitleManager.setDraftTranslation]),
  * debounced, and run on the same single translation thread after any final sentence, so they
  * never translate concurrently and never delay a final translation by more than the one in
@@ -60,6 +67,10 @@ class LiveCaptionsEngine(
     private val log: (String, Throwable?) -> Unit = { _, _ -> },
     /** Per-sentence latency lines, for benchmarking translators on a device. */
     private val perf: (String) -> Unit = {},
+    /** Detailed log (file + logcat), see [CaptionsLogger]. */
+    private val logger: CaptionsLogger = CaptionsLogger.NONE,
+    /** Translator state, reported separately from [onStatus] (see [TranslatorStatus]). */
+    private val onTranslatorStatus: (TranslatorStatus) -> Unit = {},
 ) : CaptionsAudioSink,
     Closeable {
 
@@ -98,10 +109,15 @@ class LiveCaptionsEngine(
         hasStream = true
         // C.TIME_UNSET is Long.MIN_VALUE + 1: unknown start, assume 0
         streamStartMs = if (positionUs < 0) 0 else positionUs / 1000
-        epoch.incrementAndGet()
+        val e = epoch.incrementAndGet()
         ring.clear()
-        subtitles.newGeneration()
+        val generation = subtitles.newGeneration()
         ring.wakeUp()
+        logger.epoch = e
+        logger.positionMs = streamStartMs
+        logger.d(Stage.AUDIO) {
+            "stream start at ${streamStartMs}ms (epoch $e, generation $generation)"
+        }
     }
 
     @Volatile private var hasStream = false
@@ -121,6 +137,7 @@ class LiveCaptionsEngine(
     }
 
     override fun onStreamEnd() {
+        logger.d(Stage.AUDIO) { "stream end" }
         endedEpoch.set(epoch.get())
         ring.wakeUp()
     }
@@ -208,6 +225,9 @@ class LiveCaptionsEngine(
     private val deduplicator = OverlapDeduplicator()
     private val committedTail = ArrayList<CaptionWord>()
     private var partialWords: List<CaptionWord> = emptyList()
+
+    /** The "open" part of [partialWords]: settled words tinyasr has not committed yet. */
+    private var partialStable: List<CaptionWord> = emptyList()
     private var session: RecognizerSession? = null
     private var sessionOriginIndex = 0L
     private var chunkMs = 0L
@@ -224,9 +244,25 @@ class LiveCaptionsEngine(
     private fun recognitionLoop() {
         val recognizer = try {
             onStatus(LiveCaptionsStatus.Loading)
-            factory.createRecognizer().also { it.prepareCurrentThread() }
+            val started = System.nanoTime()
+            factory.createRecognizer().also {
+                it.prepareCurrentThread()
+                logger.event(
+                    Level.INFO,
+                    Event.ASR_INITIALIZED,
+                    "recognizer loaded in ${ageMs(
+                        started,
+                    )}ms, chunk ${it.chunkMs}ms, language $SOURCE_LANGUAGE",
+                )
+            }
         } catch (t: Throwable) {
             log(
+                "recognizer load failed",
+                t,
+            )
+            logger.event(
+                Level.ERROR,
+                Event.ASR_FAILED,
                 "recognizer load failed",
                 t,
             )
@@ -305,6 +341,10 @@ class LiveCaptionsEngine(
                         "recognizer behind real time, skipped ${(r.startIndex - readIndex) / 16} ms",
                         null,
                     )
+                    logger.w(
+                        Stage.ASR,
+                        "recognizer behind real time, skipped ${(r.startIndex - readIndex) / 16} ms",
+                    )
                     closeSession(finish = true)
                     flushSentence()
                 }
@@ -322,6 +362,7 @@ class LiveCaptionsEngine(
                     continue
                 }
                 readIndex = r.startIndex + r.count
+                logger.positionMs = epochStartMs + readIndex * 1000 / TARGET_SAMPLE_RATE
                 closeSentenceAfterSilence(readIndex)
             }
         } catch (_: InterruptedException) {
@@ -329,6 +370,12 @@ class LiveCaptionsEngine(
         } catch (t: Throwable) {
             if (!running) return // failed while being closed: nobody needs the error
             log(
+                "recognition failed",
+                t,
+            )
+            logger.event(
+                Level.ERROR,
+                Event.ASR_FAILED,
                 "recognition failed",
                 t,
             )
@@ -354,6 +401,7 @@ class LiveCaptionsEngine(
         deduplicator.reset()
         committedTail.clear()
         partialWords = emptyList()
+        partialStable = emptyList()
         isDrained = false
         lastSpeculativeText = null
     }
@@ -379,7 +427,11 @@ class LiveCaptionsEngine(
             SOURCE_LANGUAGE,
         )
         sessionOriginIndex = originIndex
+        logger.session = ++sessionCount
+        logger.d(Stage.ASR) { "session opened at ring index $originIndex" }
     }
+
+    private var sessionCount = 0
 
     private fun closeSession(finish: Boolean) {
         val s = session ?: return
@@ -402,6 +454,7 @@ class LiveCaptionsEngine(
         }
         session = null
         partialWords = emptyList()
+        partialStable = emptyList()
     }
 
     /**
@@ -417,6 +470,7 @@ class LiveCaptionsEngine(
         if (latestPartialEndMs != null) {
             if (processedMs - latestPartialEndMs < config.sentenceMaxGapMs) return
             partialWords = emptyList()
+            partialStable = emptyList()
         }
         stabilizer.onSilence(processedMs - chunkMs)?.let {
             finalizeSentence(it)
@@ -451,6 +505,12 @@ class LiveCaptionsEngine(
                         ).clear()
                     }
                     partialWords = partialWords.filter { it.startMs >= words.last().endMs }
+                    partialStable = partialStable.filter { it.startMs >= words.last().endMs }
+                    logger.eventV(Event.ASR_FINAL) {
+                        "commit ${words.size} words " +
+                            "${words.first().startMs}-${words.last().endMs}ms " +
+                            logger.text(words.joinToCaptionText())
+                    }
                     stabilizer.onCommitted(words).forEach(::finalizeSentence)
                 }
 
@@ -458,11 +518,23 @@ class LiveCaptionsEngine(
                 is AsrEvent.Replace -> Unit
 
                 is AsrEvent.Partial -> {
-                    val tail = committedTail.lastOrNull()?.endMs ?: Long.MIN_VALUE
+                    // words the committed text already covers are dropped. (Long.MIN_VALUE - 50
+                    // overflowed to a huge number before: with nothing committed yet in a session,
+                    // every partial word was dropped, so nothing showed until the first commit.)
+                    val tail = committedTail.lastOrNull()?.endMs
+                    val open = event.open.map(::toCaptionWord).toSet()
                     partialWords = deduplicator.onPartial(
                         committedTail,
-                        event.words.map(::toCaptionWord).filter { it.endMs > tail - 50 },
+                        event.words.map(::toCaptionWord).filter {
+                            tail == null ||
+                                it.endMs > tail - 50
+                        },
                     )
+                    partialStable = partialWords.filter { it in open }
+                    logger.v(Stage.ASR) {
+                        "${Event.ASR_PARTIAL.name} ${partialStable.size} settled + " +
+                            "${partialWords.size - partialStable.size} changing words"
+                    }
                 }
 
                 // the source language is fixed: nothing to decide
@@ -471,6 +543,7 @@ class LiveCaptionsEngine(
                 is AsrEvent.EndOfTurn -> if (event.p >
                     0.5
                 ) {
+                    logger.v(Stage.STABILIZER) { "end of turn p=${event.p}" }
                     stabilizer.flush()?.let(::finalizeSentence)
                 }
             }
@@ -523,10 +596,19 @@ class LiveCaptionsEngine(
         val generation = currentGenerationOrNull() ?: return
         val text = words.joinToCaptionText()
         val startMs = words.first().startMs
-        // the speculative translation of this sentence: the final one when the text is the same,
-        // otherwise (a prefix) shown until the final translation replaces it
+        // the next sentence starts a new speculative source, even when its words repeat
+        lastSpeculativeText = null
+        // The speculative translation of this sentence: the final one when the text is the same;
+        // otherwise shown (pending) until the final translation replaces it. That covers both a
+        // draft that covered only the start of the sentence and a draft that ran past its end
+        // (the sentence was closed at a clause boundary or by a pause, or the draft included
+        // partial words): without it the Persian-only screen would go blank until then.
         val speculative = lastSpeculativeResult?.takeIf {
-            it.generation == generation && it.startMs == startMs && text.startsWith(it.source)
+            it.generation == generation && SubtitleManager.sameStart(
+                it.startMs,
+                startMs,
+            ) &&
+                (text.startsWith(it.source) || it.source.startsWith(text))
         }
         val reused = speculative?.takeIf { it.source == text }
         val segment = SubtitleSegment(
@@ -544,7 +626,31 @@ class LiveCaptionsEngine(
             generation = generation,
         )
         if (!subtitles.upsert(segment)) return
+        metrics.finals.incrementAndGet()
+        if (reused != null) metrics.finalsReusedDraft.incrementAndGet()
+        logger.event(
+            Level.INFO,
+            Event.SUBTITLE_PUBLISHED,
+            "final #${segment.id} ${segment.startTimeMs}-${segment.endTimeMs}ms " +
+                "words=${words.size} " +
+                "asr-lag=${segment.availableAtMs - segment.endTimeMs}ms " +
+                (
+                    if (reused !=
+                        null
+                    ) {
+                        "reuses draft translation"
+                    } else if (speculative !=
+                        null
+                    ) {
+                        "draft translation shown meanwhile"
+                    } else {
+                        "no translation yet"
+                    }
+                    ) +
+                " " + logger.text(text),
+        )
         if (reused != null) {
+            dropSpeculativeRequestUpTo(segment.startTimeMs)
             perf(
                 "final reused-speculative words=${words.size} " +
                     "lag=${segment.availableAtMs - segment.endTimeMs}ms",
@@ -580,12 +686,19 @@ class LiveCaptionsEngine(
     @Volatile private var lastSpeculativeResult: SpeculativeResult? = null
     private var lastSpeculativeText: String? = null
 
-    /** Asks for a translation of the committed words of the sentence still being spoken. */
+    /**
+     * Asks for a translation of the sentence still being spoken: its committed words plus the
+     * settled ("open") partial words, without the still-changing tail.
+     */
     private fun requestSpeculativeTranslation(generation: Int) {
         if (!config.speculativeTranslation) return
-        val words = stabilizer.pendingWords
+        val words = stabilizer.pendingWords + partialStable
         if (words.size < config.speculativeMinWords) return
-        val text = words.joinToCaptionText()
+        // tinyasr marks a sentence it expects to continue with "..."
+        val text = words.joinToCaptionText().trimEnd(
+            '.',
+            '…',
+        ).ifEmpty { return }
         if (text == lastSpeculativeText) return
         lastSpeculativeText = text
         speculativeRequest.set(
@@ -602,20 +715,26 @@ class LiveCaptionsEngine(
 
     // ---- translation thread ----
 
-    private fun enqueueTranslation(segment: SubtitleSegment) {
-        // a speculative request for this sentence (or an older one) is obsolete now
+    /** A speculative request for this sentence (or an older one) is obsolete once it is final. */
+    private fun dropSpeculativeRequestUpTo(startMs: Long) {
         val request = speculativeRequest.get()
-        if (request != null && request.startMs <= segment.startTimeMs) {
+        if (request != null && request.startMs <= startMs + SubtitleManager.START_TOLERANCE_MS) {
             speculativeRequest.compareAndSet(
                 request,
                 null,
             )
         }
+    }
+
+    private fun enqueueTranslation(segment: SubtitleSegment) {
+        dropSpeculativeRequestUpTo(segment.startTimeMs)
         while (translationQueue.size >= config.translationQueueCapacity) {
             val dropped = translationQueue.pollFirst() ?: break
+            metrics.finalsDropped.incrementAndGet()
             markTranslationUnavailable(
                 dropped.segment,
-                "TRANSLATION_DROPPED queue_capacity",
+                Event.TRANSLATION_DROPPED,
+                "reason=queue-full (capacity ${config.translationQueueCapacity})",
             )
         }
         translationQueue.offerLast(
@@ -624,20 +743,52 @@ class LiveCaptionsEngine(
                 System.nanoTime(),
             ),
         )
+        logger.eventV(Event.TRANSLATION_QUEUED) {
+            "final #${segment.id} queue=${translationQueue.size}"
+        }
     }
 
+    /** Counters of the translation pipeline, logged every [METRICS_INTERVAL_MS] and at close. */
+    val metrics = TranslationMetrics()
+
+    private var consecutiveFailures = 0
+
     private fun translationLoop() {
+        onTranslatorStatus(TranslatorStatus.Loading)
+        val loadStarted = System.nanoTime()
         val translator = try {
-            factory.createTranslator().also { perf("translator ${it.label}") }
+            factory.createTranslator().also {
+                perf("translator ${it.label}")
+                logger.event(
+                    Level.INFO,
+                    Event.TRANSLATOR_INITIALIZED,
+                    "translator ${it.label} loaded in ${ageMs(loadStarted)}ms",
+                )
+                onTranslatorStatus(TranslatorStatus.Ready(it.label))
+            }
         } catch (t: Throwable) {
-            log(
-                "TRANSLATOR_LOAD_FAILED",
+            logger.event(
+                Level.ERROR,
+                Event.TRANSLATOR_FAILED,
+                "translator load failed: no Persian captions",
                 t,
             )
+            onTranslatorStatus(TranslatorStatus.LoadFailed(t.message ?: t.javaClass.simpleName))
             null
         }
+        var metricsAt = System.nanoTime()
         try {
             while (running) {
+                if (ageMs(metricsAt) >= METRICS_INTERVAL_MS) {
+                    metricsAt = System.nanoTime()
+                    if (metrics.hasActivity()) {
+                        logger.event(
+                            Level.INFO,
+                            Event.METRICS,
+                            metrics.summary(),
+                        )
+                    }
+                }
                 // final sentences first; a speculative request waits for its debounce
                 val request = speculativeRequest.get()
                 val waitMs = if (request == null) {
@@ -679,16 +830,30 @@ class LiveCaptionsEngine(
                 )
             }
         } finally {
+            if (metrics.hasActivity()) {
+                logger.event(
+                    Level.INFO,
+                    Event.METRICS,
+                    "at stop: " + metrics.summary(),
+                )
+            }
             (translator as? Closeable)?.close()
         }
     }
 
     private fun translateFinal(translator: SentenceTranslator?, queued: QueuedSentence) {
         val segment = queued.segment
-        if (segment.generation != subtitles.generation) return // seeked away
+        if (segment.generation != subtitles.generation) {
+            logger.eventV(Event.TRANSLATION_DROPPED) { "final #${segment.id} reason=seeked-away" }
+            return
+        }
         val speculative = lastSpeculativeResult
         if (speculative != null && speculative.generation == segment.generation &&
-            speculative.startMs == segment.startTimeMs && speculative.source == segment.originalText
+            SubtitleManager.sameStart(
+                speculative.startMs,
+                segment.startTimeMs,
+            ) &&
+            speculative.source == segment.originalText
         ) {
             // translated speculatively while it was still a draft (finished after it was queued)
             subtitles.replaceIfPresent(
@@ -703,33 +868,51 @@ class LiveCaptionsEngine(
                     queued.queuedAtNs,
                 )}ms",
             )
-            return
-        }
-        if (translator == null) {
-            markTranslationUnavailable(
-                segment,
-                "TRANSLATION_FAILED translator_unavailable",
+            metrics.finalsReusedDraft.incrementAndGet()
+            logger.event(
+                Level.INFO,
+                Event.TRANSLATION_COMPLETED,
+                "final #${segment.id} reused its draft translation",
             )
             return
         }
-        if (newestAudioMs() - segment.endTimeMs > config.translationStaleMs) {
+        if (translator == null) {
+            metrics.finalsDropped.incrementAndGet()
             markTranslationUnavailable(
                 segment,
-                "TRANSLATION_SKIPPED stale_sentence",
+                Event.TRANSLATION_FAILED,
+                "reason=translator-unavailable",
+            )
+            return
+        }
+        val behindMs = newestAudioMs() - segment.endTimeMs
+        if (behindMs > config.translationStaleMs) {
+            metrics.finalsStale.incrementAndGet()
+            markTranslationUnavailable(
+                segment,
+                Event.TRANSLATION_DROPPED,
+                "reason=stale (${behindMs}ms behind the newest audio)",
             )
             return
         }
         val waitMs = ageMs(queued.queuedAtNs)
         val started = System.nanoTime()
+        logger.eventV(Event.TRANSLATION_STARTED) { "final #${segment.id} waited ${waitMs}ms" }
         val translated = try {
             PersianText.normalize(translator.translate(segment.originalText))
         } catch (t: Throwable) {
-            log(
-                "TRANSLATION_FAILED sentenceId=${segment.id}",
+            onTranslationFailure(
+                "final #${segment.id}",
                 t,
             )
             null
         }
+        if (!translated.isNullOrBlank()) onTranslationSuccess(translator)
+        metrics.recordFinal(
+            waitMs,
+            ageMs(started),
+            ok = !translated.isNullOrBlank(),
+        )
         val availableAtMs = newestAudioMs()
         // A speculative Persian prefix may already be visible. A failed/blank final pass must
         // not erase that usable text or mark the segment as unrenderable.
@@ -748,12 +931,16 @@ class LiveCaptionsEngine(
                 availableAtMs = availableAtMs,
             ),
         )
-        if (translated.isNullOrBlank() && !finalText.isNullOrBlank()) {
-            log(
-                "TRANSLATION_FALLBACK_PRESERVED sentenceId=${segment.id}",
-                null,
-            )
-        }
+        val ok = !translated.isNullOrBlank()
+        logger.event(
+            if (ok) Level.INFO else Level.WARN,
+            if (ok) Event.TRANSLATION_COMPLETED else Event.TRANSLATION_FAILED,
+            "final #${segment.id} ${if (ok) "translated" else "NOT translated"} " +
+                "mt=${ageMs(started)}ms wait=${waitMs}ms in=${segment.originalText.length} " +
+                "out=${translated?.length ?: 0} chars lag=${availableAtMs - segment.endTimeMs}ms " +
+                "retainedDraft=${translated.isNullOrBlank() && !finalText.isNullOrBlank()} " +
+                logger.text(translated),
+        )
         perf(
             "final ${translator.label} mt=${ageMs(started)}ms wait=${waitMs}ms " +
                 "words=${segment.words.size} chars=${segment.originalText.length} " +
@@ -762,25 +949,23 @@ class LiveCaptionsEngine(
     }
 
     private fun translateSpeculative(translator: SentenceTranslator?, request: SpeculativeRequest) {
-        if (translator == null) {
-            log(
-                "TRANSLATION_FAILED speculative translator_unavailable seq=${request.seq}",
-                null,
-            )
-            return
-        }
+        // no translator: its load failure was logged once and is shown as the translator status
+        if (translator == null) return
         if (request.generation != subtitles.generation) return // seeked away
+        metrics.speculativeStarted.incrementAndGet()
         val started = System.nanoTime()
         val translated = try {
             PersianText.normalize(translator.translate(request.text))
         } catch (t: Throwable) {
-            log(
-                "TRANSLATION_FAILED speculative seq=${request.seq}",
+            onTranslationFailure(
+                "draft #${request.seq}",
                 t,
             )
             return
         }
         if (translated.isBlank()) return
+        onTranslationSuccess(translator)
+        metrics.speculativeCompleted.incrementAndGet()
         lastSpeculativeResult = SpeculativeResult(
             generation = request.generation,
             startMs = request.startMs,
@@ -799,6 +984,37 @@ class LiveCaptionsEngine(
             "speculative ${translator.label} mt=${ageMs(started)}ms " +
                 "since-request=${ageMs(request.requestedAtNs)}ms words=${request.words}",
         )
+        logger.eventV(Event.TRANSLATION_COMPLETED) {
+            "draft #${request.seq} at ${request.startMs}ms mt=${ageMs(started)}ms " +
+                "since-request=${ageMs(request.requestedAtNs)}ms words=${request.words} " +
+                "in=${request.text.length} out=${translated.length} chars ${logger.text(
+                    translated,
+                )}"
+        }
+    }
+
+    private fun onTranslationFailure(what: String, t: Throwable) {
+        consecutiveFailures++
+        logger.event(
+            Level.ERROR,
+            Event.TRANSLATION_FAILED,
+            "$what threw ($consecutiveFailures in a row)",
+            t,
+        )
+        if (consecutiveFailures == FAILURES_BEFORE_REPORTING) {
+            onTranslatorStatus(TranslatorStatus.Failing(t.message ?: t.javaClass.simpleName))
+        }
+    }
+
+    private fun onTranslationSuccess(translator: SentenceTranslator) {
+        if (consecutiveFailures >= FAILURES_BEFORE_REPORTING) {
+            logger.i(
+                Stage.TRANSLATOR,
+                "translation works again",
+            )
+            onTranslatorStatus(TranslatorStatus.Ready(translator.label))
+        }
+        consecutiveFailures = 0
     }
 
     /**
@@ -808,7 +1024,8 @@ class LiveCaptionsEngine(
      */
     private fun markTranslationUnavailable(
         segment: SubtitleSegment,
-        stage: String,
+        event: Event,
+        reason: String,
         cause: Throwable? = null,
     ) {
         val retainedText = segment.translatedText?.takeIf { it.isNotBlank() }
@@ -823,8 +1040,10 @@ class LiveCaptionsEngine(
                 status = status,
             ),
         )
-        log(
-            "$stage sentenceId=${segment.id} retainedSpeculative=${retainedText != null}",
+        logger.event(
+            Level.WARN,
+            event,
+            "final #${segment.id} $reason retainedDraft=${retainedText != null}",
             cause,
         )
     }
@@ -841,5 +1060,53 @@ class LiveCaptionsEngine(
 
         /** How often an idle translation thread looks for a new speculative request. */
         private const val IDLE_POLL_MS = 50L
+
+        private const val METRICS_INTERVAL_MS = 30_000L
+
+        /** Failed translations in a row before the UI is told the translator is failing. */
+        private const val FAILURES_BEFORE_REPORTING = 2
+    }
+}
+
+/** Counters of the translation pipeline (thread-safe), for the log and tests. */
+class TranslationMetrics {
+    val finals = AtomicInteger()
+    val finalsTranslated = AtomicInteger()
+    val finalsFailed = AtomicInteger()
+    val finalsDropped = AtomicInteger()
+    val finalsStale = AtomicInteger()
+    val finalsReusedDraft = AtomicInteger()
+    val speculativeStarted = AtomicInteger()
+    val speculativeCompleted = AtomicInteger()
+    private val queueWaitMs = AtomicLong()
+    private val execMs = AtomicLong()
+    private val execCount = AtomicInteger()
+
+    fun recordFinal(waitMs: Long, mtMs: Long, ok: Boolean) {
+        queueWaitMs.addAndGet(waitMs)
+        execMs.addAndGet(mtMs)
+        execCount.incrementAndGet()
+        (if (ok) finalsTranslated else finalsFailed).incrementAndGet()
+    }
+
+    fun hasActivity() = finals.get() > 0 || speculativeStarted.get() > 0
+
+    private fun pct(part: Int, whole: Int) = if (whole == 0) "-" else "${part * 100 / whole}%"
+
+    fun summary(): String {
+        val n = execCount.get()
+        return "finals=${finals.get()} translated=${finalsTranslated.get()} " +
+            "reused-draft=${finalsReusedDraft.get()} failed=${finalsFailed.get()} " +
+            "dropped=${finalsDropped.get()} stale=${finalsStale.get()} " +
+            "final-success=${pct(
+                finalsTranslated.get() + finalsReusedDraft.get(),
+                finals.get(),
+            )} " +
+            "avg-queue-wait=${if (n == 0) "-" else "${queueWaitMs.get() / n}ms"} " +
+            "avg-mt=${if (n == 0) "-" else "${execMs.get() / n}ms"} " +
+            "drafts=${speculativeStarted.get()} draft-success=${pct(
+                speculativeCompleted.get(),
+                speculativeStarted.get(),
+            )}"
     }
 }

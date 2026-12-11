@@ -128,6 +128,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core:common"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.media3.common)
     implementation(libs.kotlinx.coroutines.android)

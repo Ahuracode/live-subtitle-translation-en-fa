@@ -484,12 +484,19 @@ class MarianTranslator private constructor(
         ): MarianTranslator {
             val env = OrtEnvironment.getEnvironment()
             val providers = HashSet<String>()
-            fun options(nnapi: Boolean) = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(threads)
-                setInterOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                if (nnapi) addNnapi()
-            }
+
+            // the options are closed even when adding the NNAPI provider throws
+            fun create(path: String, nnapi: Boolean): OrtSession =
+                OrtSession.SessionOptions().use { options ->
+                    options.setIntraOpNumThreads(threads)
+                    options.setInterOpNumThreads(1)
+                    options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    if (nnapi) options.addNnapi()
+                    env.createSession(
+                        path,
+                        options,
+                    )
+                }
             fun session(name: String): OrtSession {
                 val path = File(
                     dir,
@@ -497,12 +504,10 @@ class MarianTranslator private constructor(
                 ).absolutePath
                 if (useNnapi) {
                     try {
-                        return options(nnapi = true).use {
-                            env.createSession(
-                                path,
-                                it,
-                            )
-                        }
+                        return create(
+                            path,
+                            nnapi = true,
+                        )
                             .also { providers += "nnapi" }
                     } catch (t: Throwable) {
                         log(
@@ -511,12 +516,10 @@ class MarianTranslator private constructor(
                         )
                     }
                 }
-                return options(nnapi = false).use {
-                    env.createSession(
-                        path,
-                        it,
-                    )
-                }
+                return create(
+                    path,
+                    nnapi = false,
+                )
                     .also { providers += "cpu" }
             }
             // a failed load must not leak the graphs already loaded (tens of MB of native memory)

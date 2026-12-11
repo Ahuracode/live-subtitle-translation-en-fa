@@ -70,9 +70,11 @@ data class SubtitleSegment(
 
 /**
  * The Persian text to show for this segment, or null while there is none. Captions are only ever
- * shown in Persian: the recognized English text is never displayed, not even while the
- * translation is pending or after it failed or was skipped.
+ * shown in Persian: the recognized English text is never displayed (outside the debug option),
+ * not even while the translation is pending or after it failed.
+ *
+ * A final whose own translation was skipped or failed keeps the draft translation it already
+ * showed: that is still shown (as pending) instead of erasing the line.
  */
 val SubtitleSegment.persianText: String?
-    get() = translatedText
-        ?.takeIf { it.isNotBlank() && status != SegmentStatus.TRANSLATION_SKIPPED }
+    get() = translatedText?.takeIf { it.isNotBlank() }

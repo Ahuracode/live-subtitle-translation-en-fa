@@ -13,12 +13,6 @@ sealed interface LiveCaptionsStatus {
 
     data object Listening : LiveCaptionsStatus
 
-    /**
-     * The speech is in a language the models do not support (neither English nor Persian):
-     * recognition is paused and the language is checked again from time to time.
-     */
-    data object UnsupportedLanguage : LiveCaptionsStatus
-
     data class Error(val reason: Reason, val detail: String? = null) : LiveCaptionsStatus
 
     enum class Reason {
@@ -37,4 +31,25 @@ sealed interface LiveCaptionsStatus {
         /** Models picked from the device did not match the expected files. */
         IMPORT_FAILED,
     }
+}
+
+/**
+ * State of the English → Persian translator, kept apart from [LiveCaptionsStatus] (which follows
+ * the recognizer): the recognizer reporting "listening" must never hide a broken translator, since
+ * only Persian is shown and a translator that does not work means an empty screen.
+ */
+sealed interface TranslatorStatus {
+    /** Captions are off, or the translator has not been asked for yet. */
+    data object Idle : TranslatorStatus
+
+    data object Loading : TranslatorStatus
+
+    /** Loaded; [label] names the engine and execution provider, such as "marian-onnx/cpu". */
+    data class Ready(val label: String) : TranslatorStatus
+
+    /** The translation model could not be loaded: no Persian captions at all. */
+    data class LoadFailed(val detail: String?) : TranslatorStatus
+
+    /** Loaded, but the last sentences all failed to translate. */
+    data class Failing(val detail: String?) : TranslatorStatus
 }

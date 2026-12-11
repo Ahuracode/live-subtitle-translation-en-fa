@@ -26,4 +26,10 @@ interface CaptionsAudioSink {
      * noticed by the absence of audio while playing instead.
      */
     fun onCaptureUnsupported() {}
+
+    /**
+     * The player's decoded audio format the tap converts from (for the log): sample rate,
+     * channel count and PCM encoding name. Called when the pipeline is configured.
+     */
+    fun onAudioFormat(sampleRate: Int, channels: Int, encoding: String) {}
 }

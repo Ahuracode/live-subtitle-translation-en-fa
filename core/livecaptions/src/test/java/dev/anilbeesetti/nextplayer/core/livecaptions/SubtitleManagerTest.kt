@@ -352,17 +352,35 @@ class SubtitleManagerTest {
                 1_600,
             )?.id,
         )
-        // a skipped translation and an untranslated draft show nothing
-        assertNull(
+        // a final whose own translation was skipped still shows the draft Persian it kept
+        // (failures must not erase Persian already on screen), also while the untranslated
+        // English draft after it plays
+        assertEquals(
+            3L,
             CaptionTimeline.persianAt(
                 snapshot,
                 4_500,
-            ),
+            )?.id,
         )
-        assertNull(
+        assertEquals(
+            3L,
             CaptionTimeline.persianAt(
                 snapshot,
                 6_500,
+            )?.id,
+        )
+        // after its hold time nothing Persian is left: the reason is logged
+        assertNull(
+            CaptionTimeline.persianAt(
+                snapshot,
+                7_500,
+            ),
+        )
+        assertEquals(
+            "draft not translated yet",
+            CaptionTimeline.hiddenReason(
+                snapshot,
+                7_500,
             ),
         )
         // once the draft has a Persian translation it is shown

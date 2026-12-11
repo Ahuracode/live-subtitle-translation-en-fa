@@ -387,6 +387,45 @@ class ModelManager(
         )
     }
 
+    /**
+     * Deletes files in [modelsDir] that belong to no model of the catalog (with their .verified
+     * marker and .part download), such as tinylid.bin from builds that still identified the
+     * language. Returns the deleted files' names.
+     */
+    fun deleteOrphans(): List<String> {
+        val keep = catalog.flatMap { m ->
+            val f = file(m)
+            listOf(
+                f,
+                File(f.path + ".verified"),
+                File(f.path + ".part"),
+            )
+        }.map { it.canonicalPath }.toSet()
+        val deleted = ArrayList<String>()
+        modelsDir.walkBottomUp().filter { it.isFile }.forEach { f ->
+            if (f.canonicalPath !in keep && f.delete()) {
+                deleted += f.relativeTo(modelsDir).path
+            }
+        }
+        return deleted
+    }
+
+    /** One line per model: installed or why not (missing, size, marker), for the log. */
+    fun describe(): List<String> = catalog.map { m ->
+        val f = file(m)
+        val state = when {
+            isInstalled(m) -> "ok (verified sha256 ${m.installedSha256.take(12)}…)"
+
+            !f.isFile -> "missing"
+
+            f.length() != m.installedBytes ->
+                "wrong size ${f.length()} (expected ${m.installedBytes})"
+
+            else -> "not verified (no matching .verified marker)"
+        }
+        "${m.fileName}: $state, ${m.installedBytes} bytes expected"
+    }
+
     /** Removes downloaded models (all versions). */
     fun deleteAll() {
         root.deleteRecursively()

@@ -2,12 +2,17 @@ package dev.anilbeesetti.nextplayer.core.livecaptions
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
+import dev.anilbeesetti.nextplayer.core.common.logs.AppLog
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.CaptionsAudioSink
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelManager
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Stage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CoroutineScope
@@ -45,8 +50,139 @@ class LiveCaptionsController(context: Context) {
     )
     val subtitles = SubtitleManager()
 
+    /**
+     * The live captions log: logcat plus the app-wide [AppLog] trail, so caption events appear
+     * on the System logs screen (and in its .txt export and crash reports).
+     */
+    val logger = CaptionsLogger { level, tag, message, error ->
+        when (level) {
+            CaptionsLogger.Level.VERBOSE -> Log.v(
+                tag,
+                message,
+                error,
+            )
+
+            CaptionsLogger.Level.DEBUG -> Log.d(
+                tag,
+                message,
+                error,
+            )
+
+            CaptionsLogger.Level.INFO -> Log.i(
+                tag,
+                message,
+                error,
+            )
+
+            CaptionsLogger.Level.WARN -> Log.w(
+                tag,
+                message,
+                error,
+            )
+
+            CaptionsLogger.Level.ERROR -> Log.e(
+                tag,
+                message,
+                error,
+            )
+        }
+        AppLog.record(
+            level = level.letter,
+            tag = tag,
+            message = message,
+            stack = error?.stackTraceToString(),
+        )
+    }
+
     private val _status = MutableStateFlow<LiveCaptionsStatus>(LiveCaptionsStatus.Off)
     val status: StateFlow<LiveCaptionsStatus> = _status.asStateFlow()
+
+    private val _translatorStatus = MutableStateFlow<TranslatorStatus>(TranslatorStatus.Idle)
+
+    /** The translator's own state; never overwritten by the recognizer's [status]. */
+    val translatorStatus: StateFlow<TranslatorStatus> = _translatorStatus.asStateFlow()
+
+    private val _modelsReady = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * Whether every model is installed and verified (null: not checked yet). The app does not
+     * open its main screens until this is true (the user downloads or imports the models first).
+     */
+    val modelsReady: StateFlow<Boolean?> = _modelsReady.asStateFlow()
+
+    init {
+        scope.launch {
+            logger.i(
+                Stage.APP,
+                deviceInfo().replace(
+                    "\n",
+                    "; ",
+                ),
+            )
+            val orphans = modelManager.deleteOrphans()
+            if (orphans.isNotEmpty()) {
+                logger.i(
+                    Stage.MODELS,
+                    "deleted files no model uses anymore: ${orphans.joinToString()}",
+                )
+            }
+            checkModels("app start")
+        }
+    }
+
+    /** Checks the installed models (logs each file), updates [modelsReady]; returns it. */
+    fun checkModels(reason: String = "check"): Boolean {
+        val lines = modelManager.describe()
+        val ready = modelManager.missing().isEmpty()
+        logger.event(
+            if (ready) CaptionsLogger.Level.INFO else CaptionsLogger.Level.WARN,
+            CaptionsLogger.Event.MODELS_CHECKED,
+            "($reason): ${if (ready) "all installed" else "MISSING"} in ${modelManager.modelsDir}",
+        )
+        lines.forEach {
+            logger.i(
+                Stage.MODELS,
+                "  $it",
+            )
+        }
+        _modelsReady.value = ready
+        return ready
+    }
+
+    /** Device, OS, ABI and app version: the head of every exported log. */
+    fun deviceInfo(): String {
+        val version = runCatching {
+            val info = appContext.packageManager.getPackageInfo(
+                appContext.packageName,
+                0,
+            )
+            "${info.versionName} (${if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else 0})"
+        }.getOrDefault("?")
+        return "app ${appContext.packageName} $version\n" +
+            "device ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), " +
+            "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n" +
+            "ABIs ${Build.SUPPORTED_ABIS.joinToString()}, native recognizer ${if (isSupported) "available" else "MISSING: ${NativeLibraries.lastError?.message}"}"
+    }
+
+    /** Verbose logging from the user's settings (off by default). */
+    fun setVerboseLogging(value: Boolean) {
+        if (logger.verbose == value) return
+        logger.verbose = value
+        logger.i(
+            Stage.APP,
+            "verbose logging ${if (value) "on" else "off"}",
+        )
+    }
+
+    private fun setStatus(value: LiveCaptionsStatus) {
+        if (_status.value != value && value !is LiveCaptionsStatus.Downloading) {
+            logger.i(
+                Stage.ASR,
+                "status $value",
+            )
+        }
+        _status.value = value
+    }
 
     val captions get() = subtitles.snapshot
 
@@ -72,16 +208,43 @@ class LiveCaptionsController(context: Context) {
 
         override fun onStreamStart(positionUs: Long) {
             unsupportedAudio = false
+            pcmLogged = false
+            logger.event(
+                CaptionsLogger.Level.INFO,
+                CaptionsLogger.Event.AUDIO_CAPTURE_STARTED,
+                "stream at ${positionUs / 1000}ms, engine ${if (engine != null) "running" else "not running"}",
+            )
             engine?.onStreamStart(positionUs)
         }
 
         override fun onCaptureUnsupported() {
             unsupportedAudio = true
+            logger.event(
+                CaptionsLogger.Level.ERROR,
+                CaptionsLogger.Event.AUDIO_UNAVAILABLE,
+                "the player's PCM encoding cannot be converted: no audio for captions",
+            )
+        }
+
+        override fun onAudioFormat(sampleRate: Int, channels: Int, encoding: String) {
+            logger.i(
+                Stage.AUDIO,
+                "decoded audio $sampleRate Hz, $channels ch, $encoding → 16 kHz mono float",
+            )
         }
 
         override fun onPcm(samples: FloatArray, count: Int, positionUs: Long) {
             lastAudioAtMs = SystemClock.elapsedRealtime()
             unsupportedAudio = false
+            if (!pcmLogged) {
+                // once per stream: the audio thread must not log per buffer
+                pcmLogged = true
+                logger.event(
+                    CaptionsLogger.Level.INFO,
+                    CaptionsLogger.Event.AUDIO_PCM_RECEIVED,
+                    "first $count samples at ${positionUs / 1000}ms (16 kHz mono)",
+                )
+            }
             engine?.onPcm(
                 samples,
                 count,
@@ -106,6 +269,8 @@ class LiveCaptionsController(context: Context) {
     @Volatile private var lastAudioAtMs = 0L
 
     @Volatile private var unsupportedAudio = false
+
+    @Volatile private var pcmLogged = false
     private var watchdog: Job? = null
 
     /** From the player: whether it is playing now (audio is expected only then). */
@@ -138,10 +303,18 @@ class LiveCaptionsController(context: Context) {
             val showsUnavailable = current is LiveCaptionsStatus.Error &&
                 current.reason == LiveCaptionsStatus.Reason.AUDIO_UNAVAILABLE
             if (unavailable && current == LiveCaptionsStatus.Listening) {
-                _status.value =
-                    LiveCaptionsStatus.Error(LiveCaptionsStatus.Reason.AUDIO_UNAVAILABLE)
+                logger.event(
+                    CaptionsLogger.Level.WARN,
+                    CaptionsLogger.Event.AUDIO_UNAVAILABLE,
+                    if (unsupportedAudio) {
+                        "unsupported PCM encoding"
+                    } else {
+                        "no audio for ${NO_AUDIO_TIMEOUT_MS}ms while playing (passthrough, offload or tunneling?)"
+                    },
+                )
+                setStatus(LiveCaptionsStatus.Error(LiveCaptionsStatus.Reason.AUDIO_UNAVAILABLE))
             } else if (!unavailable && showsUnavailable) {
-                _status.value = LiveCaptionsStatus.Listening
+                setStatus(LiveCaptionsStatus.Listening)
             }
         }
     }
@@ -188,7 +361,7 @@ class LiveCaptionsController(context: Context) {
         downloadJob = scope.launch {
             // after a cancel nothing of this job may touch the status anymore
             fun report(status: LiveCaptionsStatus) {
-                synchronized(this@LiveCaptionsController) { if (isActive) _status.value = status }
+                synchronized(this@LiveCaptionsController) { if (isActive) setStatus(status) }
             }
             report(
                 LiveCaptionsStatus.Downloading(
@@ -210,8 +383,8 @@ class LiveCaptionsController(context: Context) {
                 )
                 if (isActive) onModelsChanged()
             } catch (e: ModelManager.InsufficientSpaceException) {
-                Log.w(
-                    TAG,
+                logger.e(
+                    Stage.MODELS,
                     "not enough storage for the models",
                     e,
                 )
@@ -222,8 +395,8 @@ class LiveCaptionsController(context: Context) {
                     ),
                 )
             } catch (e: ModelManager.IntegrityException) {
-                Log.w(
-                    TAG,
+                logger.e(
+                    Stage.MODELS,
                     "model integrity check failed",
                     e,
                 )
@@ -236,9 +409,9 @@ class LiveCaptionsController(context: Context) {
             } catch (e: InterruptedException) {
                 // cancelled: cancelDownload() already set the status
             } catch (e: Exception) {
-                Log.w(
-                    TAG,
-                    "model download failed",
+                logger.e(
+                    Stage.MODELS,
+                    "model download failed (from ${modelManager.mirrorBaseUrl ?: "upstream"})",
                     e,
                 )
                 report(
@@ -262,11 +435,13 @@ class LiveCaptionsController(context: Context) {
         job.cancel()
         modelManager.abortDownload()
         if (job.isCompleted) return
-        _status.value = if (enabled) {
-            LiveCaptionsStatus.ModelsMissing(modelManager.missingDownloadBytes())
-        } else {
-            LiveCaptionsStatus.Off
-        }
+        setStatus(
+            if (enabled) {
+                LiveCaptionsStatus.ModelsMissing(modelManager.missingDownloadBytes())
+            } else {
+                LiveCaptionsStatus.Off
+            },
+        )
     }
 
     /**
@@ -282,12 +457,22 @@ class LiveCaptionsController(context: Context) {
                         ?: throw FileNotFoundException(uri.toString())
                 }
             }
+            logger.i(
+                Stage.MODELS,
+                "import from $treeUri: ${candidates.size} files",
+            )
             val result = modelManager.import(candidates)
+            logger.i(
+                Stage.MODELS,
+                "import: ${result.imported.size} installed, failed ${result.failed}, still missing ${result.stillMissing}",
+            )
             if (result.imported.isNotEmpty()) onModelsChanged()
             if (result.failed.isNotEmpty()) {
-                _status.value = LiveCaptionsStatus.Error(
-                    LiveCaptionsStatus.Reason.IMPORT_FAILED,
-                    result.failed.joinToString(),
+                setStatus(
+                    LiveCaptionsStatus.Error(
+                        LiveCaptionsStatus.Reason.IMPORT_FAILED,
+                        result.failed.joinToString(),
+                    ),
                 )
             }
             result
@@ -341,8 +526,9 @@ class LiveCaptionsController(context: Context) {
 
     /** Models were installed: start captions if they are on. */
     private fun onModelsChanged() {
+        checkModels("models changed")
         synchronized(this) {
-            if (enabled) startIfPossible() else _status.value = LiveCaptionsStatus.Off
+            if (enabled) startIfPossible() else setStatus(LiveCaptionsStatus.Off)
         }
     }
 
@@ -354,7 +540,10 @@ class LiveCaptionsController(context: Context) {
         }
         // the stopped engine may still read the files while it shuts down
         closing?.join()
-        withContext(Dispatchers.IO) { modelManager.deleteAll() }
+        withContext(Dispatchers.IO) {
+            modelManager.deleteAll()
+            checkModels("models deleted")
+        }
         synchronized(this) { if (enabled) startIfPossible() }
     }
 
@@ -378,9 +567,18 @@ class LiveCaptionsController(context: Context) {
     private fun startIfPossible() {
         if (engine != null) return
         if (!isSupported) {
-            _status.value = LiveCaptionsStatus.Error(
-                LiveCaptionsStatus.Reason.NATIVE_LIBRARY_MISSING,
-                NativeLibraries.lastError?.message,
+            logger.event(
+                CaptionsLogger.Level.ERROR,
+                CaptionsLogger.Event.NATIVE_LIBRARY_MISSING,
+                "liblivecaptions_asr.so not loadable on ${Build.SUPPORTED_ABIS.joinToString()}: " +
+                    NativeLibraries.lastError?.message,
+                NativeLibraries.lastError,
+            )
+            setStatus(
+                LiveCaptionsStatus.Error(
+                    LiveCaptionsStatus.Reason.NATIVE_LIBRARY_MISSING,
+                    NativeLibraries.lastError?.message,
+                ),
             )
             return
         }
@@ -389,18 +587,17 @@ class LiveCaptionsController(context: Context) {
             if (downloadJob?.isActive !=
                 true
             ) {
-                _status.value = LiveCaptionsStatus.ModelsMissing(missing)
+                setStatus(LiveCaptionsStatus.ModelsMissing(missing))
             }
             return
         }
         lateinit var newEngine: LiveCaptionsEngine
         val log = { message: String, error: Throwable? ->
-            Log.w(
-                TAG,
+            logger.w(
+                Stage.APP,
                 message,
                 error,
             )
-            Unit
         }
         val config = LiveCaptionsConfig(
             translatorBackend = tuning.translatorBackend,
@@ -416,18 +613,38 @@ class LiveCaptionsController(context: Context) {
             subtitles = subtitles,
             config = config,
             // an engine that was stopped meanwhile must not overwrite the current status
-            onStatus = { status -> if (engine === newEngine) _status.value = status },
+            onStatus = { status -> if (engine === newEngine) setStatus(status) },
             log = log,
-            // adb logcat -s LiveCaptionsPerf
+            // adb logcat -s LiveCaptionsPerf, or the log file (verbose)
             perf = { line ->
                 Log.i(
                     PERF_TAG,
                     line,
                 )
+                logger.d(Stage.PERF) { line }
+            },
+            logger = logger,
+            onTranslatorStatus = { status ->
+                if (engine === newEngine) {
+                    if (_translatorStatus.value !=
+                        status
+                    ) {
+                        logger.i(
+                            Stage.TRANSLATOR,
+                            "translator status $status",
+                        )
+                    }
+                    _translatorStatus.value = status
+                }
             },
         )
         engine = newEngine
-        _status.value = LiveCaptionsStatus.Loading
+        logger.i(
+            Stage.APP,
+            "starting captions: translator ${config.translatorBackend}, speculative ${config.speculativeTranslation}",
+        )
+        checkModels("engine start")
+        setStatus(LiveCaptionsStatus.Loading)
         lastAudioAtMs = SystemClock.elapsedRealtime()
         startWatchdog()
         // never hold two copies of the models: start only once every earlier engine released them
@@ -441,7 +658,8 @@ class LiveCaptionsController(context: Context) {
     private fun stop(newStatus: LiveCaptionsStatus) {
         val e = engine
         engine = null
-        _status.value = newStatus
+        setStatus(newStatus)
+        _translatorStatus.value = TranslatorStatus.Idle
         if (e != null) {
             // joining the worker threads can take a moment (a decode in progress): not on the
             // caller. Chained, so closingJob covers every engine stopped so far.
@@ -455,7 +673,6 @@ class LiveCaptionsController(context: Context) {
     }
 
     private companion object {
-        const val TAG = "LiveCaptions"
         const val PERF_TAG = "LiveCaptionsPerf"
         const val MAX_IMPORT_DEPTH = 3
         const val WATCHDOG_INTERVAL_MS = 1_000L

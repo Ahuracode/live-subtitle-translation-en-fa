@@ -254,6 +254,11 @@ class LiveCaptionsEngineTest {
             "some sentences should be skipped, got $skipped",
             skipped > 0,
         )
+        // every skipped final is counted with its reason (queue full), none silently lost
+        assertEquals(
+            skipped,
+            engine.metrics.finalsDropped.get() + engine.metrics.finalsStale.get(),
+        )
         engine.close()
     }
 

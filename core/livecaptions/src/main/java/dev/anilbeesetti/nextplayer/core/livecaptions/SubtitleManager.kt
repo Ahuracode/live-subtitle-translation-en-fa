@@ -62,7 +62,10 @@ class SubtitleManager(private val maxSegments: Int = 400) {
             if (segment != null && segment.generation != generation) return
             val translation = draftTranslation
             draft = if (segment != null && translation != null &&
-                translation.startMs == segment.startTimeMs
+                sameStart(
+                    translation.startMs,
+                    segment.startTimeMs,
+                )
             ) {
                 segment.copy(translatedText = translation.text)
             } else {
@@ -80,14 +83,21 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     fun setDraftTranslation(translation: DraftTranslation): Boolean = synchronized(lock) {
         if (translation.generation != generation) return false
         val current = draftTranslation
-        if (current != null && current.startMs == translation.startMs &&
+        if (current != null && sameStart(
+                current.startMs,
+                translation.startMs,
+            ) &&
             current.seq >= translation.seq
         ) {
             return false
         }
         draftTranslation = translation
         draft?.let { d ->
-            if (d.startTimeMs == translation.startMs) {
+            if (sameStart(
+                    d.startTimeMs,
+                    translation.startMs,
+                )
+            ) {
                 draft = d.copy(translatedText = translation.text)
                 publish()
             }
@@ -152,6 +162,16 @@ class SubtitleManager(private val maxSegments: Int = 400) {
 
     fun current(): CaptionSnapshot = _snapshot.value
 
+    companion object {
+        /**
+         * tinyasr re-times the first word of a sentence slightly between partial results (for
+         * example 5.84 s, then 5.80 s): a draft and its translation start "together" within this.
+         */
+        const val START_TOLERANCE_MS = 300L
+
+        fun sameStart(a: Long, b: Long): Boolean = kotlin.math.abs(a - b) <= START_TOLERANCE_MS
+    }
+
     private fun publish() {
         _snapshot.value = CaptionSnapshot(
             finals.toList(),
@@ -207,6 +227,36 @@ object CaptionTimeline {
         ),
         positionMs,
     )
+
+    /**
+     * Why nothing Persian is shown at [positionMs] (null when a line is shown), for the log:
+     * the segment that would be shown in English and what it lacks.
+     */
+    fun hiddenReason(snapshot: CaptionSnapshot, positionMs: Long): String? {
+        if (persianAt(
+                snapshot,
+                positionMs,
+            ) != null
+        ) {
+            return null
+        }
+        val any = visibleAt(
+            snapshot,
+            positionMs,
+        )
+            ?: return if (snapshot.finals.isEmpty() && snapshot.draft == null) {
+                "no captions yet"
+            } else {
+                "no caption at this position"
+            }
+        val kind = if (any.isFinal) "final" else "draft"
+        return when {
+            any.status == SegmentStatus.TRANSLATION_SKIPPED -> "$kind translation skipped/failed"
+            any.translatedText.isNullOrBlank() && any.isFinal -> "$kind waiting for translation"
+            any.translatedText.isNullOrBlank() -> "draft not translated yet"
+            else -> "$kind hidden"
+        }
+    }
 
     fun visibleAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? {
         val draft = snapshot.draft

@@ -38,6 +38,11 @@ class LiveCaptionsAudioTap(private val sink: CaptionsAudioSink) : BaseAudioProce
             sink.onCaptureUnsupported()
             return AudioFormat.NOT_SET
         }
+        sink.onAudioFormat(
+            inputAudioFormat.sampleRate,
+            inputAudioFormat.channelCount,
+            sampleFormat(inputAudioFormat.encoding)!!.name,
+        )
         return inputAudioFormat
     }
 

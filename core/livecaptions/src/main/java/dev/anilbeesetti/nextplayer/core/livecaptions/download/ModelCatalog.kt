@@ -88,7 +88,7 @@ data class ModelFile(
     val fileName: String,
     val downloadBytes: Long,
     val downloadSha256: String,
-    /** Downloaded as .gz and stored decompressed (tinyasr / tinylid read uncompressed files). */
+    /** Downloaded as .gz and stored decompressed (tinyasr reads uncompressed files). */
     val gzip: Boolean,
     val installedBytes: Long,
     val installedSha256: String,

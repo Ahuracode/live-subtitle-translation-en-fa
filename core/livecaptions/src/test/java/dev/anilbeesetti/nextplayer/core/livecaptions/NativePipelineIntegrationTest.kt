@@ -428,6 +428,76 @@ class NativePipelineIntegrationTest {
         )
     }
 
+    /**
+     * Real audio → tinyasr → Marian → what the Persian-only overlay shows, at real-time playback:
+     * a Persian line must be on screen while the clip plays (jfk.wav: tinyasr commits nothing
+     * before the end of the audio, so this needs the draft translation of partial words).
+     */
+    @Test
+    fun persianIsOnScreenWhileRealEnglishAudioPlays() {
+        assumeAvailable()
+        val file = File(
+            audioDir,
+            "jfk.wav",
+        )
+        assumeTrue(file.isFile)
+        val subtitles = SubtitleManager()
+        val engine = LiveCaptionsEngine(
+            NativeEngineFactory(
+                models,
+                LiveCaptionsConfig(),
+            ),
+            subtitles,
+            perf = { println("perf: $it") },
+        )
+        engine.start()
+        val loadDeadline = System.currentTimeMillis() + 60_000
+        while (!engine.isReady && System.currentTimeMillis() < loadDeadline) Thread.sleep(20)
+        assertTrue(
+            "models did not load",
+            engine.isReady,
+        )
+        val pcm = to16kMono(file)
+        val step = 1_600 // 100 ms
+        val started = System.nanoTime()
+        var shownSteps = 0
+        var firstPersian: String? = null
+        var i = 0
+        while (i < pcm.size) {
+            val n = minOf(
+                step,
+                pcm.size - i,
+            )
+            engine.onPcm(
+                pcm.copyOfRange(
+                    i,
+                    i + n,
+                ),
+                n,
+                i * 1_000_000L / 16_000,
+            )
+            i += n
+            val position = i * 1_000L / 16_000 - 200
+            CaptionTimeline.persianAt(
+                subtitles.current(),
+                position,
+            )?.let {
+                shownSteps++
+                if (firstPersian == null) firstPersian = "${position}ms: ${it.translatedText}"
+            }
+            val sleep = (i / 16_000.0 * 1e9).toLong() - (System.nanoTime() - started)
+            if (sleep > 0) Thread.sleep(sleep / 1_000_000)
+        }
+        engine.close()
+        println(
+            "first Persian line $firstPersian; on screen ${shownSteps * 100}ms of ${pcm.size / 16}ms",
+        )
+        assertTrue(
+            "no Persian line while jfk.wav played",
+            firstPersian != null,
+        )
+    }
+
     @Test
     fun pipelineEnglishWithBackgroundMusic() {
         assumeAvailable()

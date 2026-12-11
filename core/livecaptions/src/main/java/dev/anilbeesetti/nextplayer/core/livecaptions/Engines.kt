@@ -107,13 +107,60 @@ class NativeEngineFactory(
                 )
             }
         }
-        return MarianTranslator.load(
+        fun marian(nnapi: Boolean) = MarianTranslator.load(
             models.marianDir,
             threads = config.translationThreads,
             beam = config.translationBeam,
-            useNnapi = config.translatorBackend == TranslatorBackend.MARIAN_ONNX_NNAPI,
+            useNnapi = nnapi,
             log = log,
         )
+        if (config.translatorBackend != TranslatorBackend.MARIAN_ONNX_NNAPI) return marian(false)
+        val nnapi = marian(true)
+        // nothing could use NNAPI: it is a CPU translator already
+        if (!nnapi.executionProvider.contains("nnapi")) return nnapi
+        return CpuFallbackTranslator(
+            nnapi,
+            { marian(false) },
+            log,
+        )
+    }
+}
+
+/**
+ * Runs [primary] (Marian with NNAPI) and, the first time a translation throws (vendor NNAPI
+ * drivers often fail at run time on dynamic shapes or INT8 ops, not when the session is
+ * created), closes it and continues on [loadFallback] (Marian on the CPU) for good, retrying the
+ * sentence that failed. Without this every sentence would fail and the Persian-only overlay would
+ * stay empty.
+ */
+class CpuFallbackTranslator(
+    primary: SentenceTranslator,
+    private val loadFallback: () -> SentenceTranslator,
+    private val log: (String, Throwable?) -> Unit = { _, _ -> },
+) : SentenceTranslator,
+    Closeable {
+    private var current: SentenceTranslator = primary
+    private var fellBack = false
+
+    override val label: String
+        get() = if (fellBack) "${current.label} (nnapi failed)" else current.label
+
+    override fun translate(sentence: String): String = try {
+        current.translate(sentence)
+    } catch (t: Throwable) {
+        if (fellBack) throw t
+        log(
+            "translation failed with NNAPI, continuing on the CPU",
+            t,
+        )
+        fellBack = true
+        (current as? Closeable)?.let { runCatching { it.close() } }
+        current = loadFallback()
+        current.translate(sentence)
+    }
+
+    override fun close() {
+        (current as? Closeable)?.close()
     }
 }
 
@@ -138,8 +185,13 @@ data class LiveCaptionsConfig(
     val overlapMs: Long = 1_500,
     /** At most this many sentences wait for translation; older ones are skipped. */
     val translationQueueCapacity: Int = 3,
-    /** A sentence that ended this long before the newest audio is not worth translating anymore. */
-    val translationStaleMs: Long = 12_000,
+    /**
+     * A sentence that ended this long before the newest audio is not worth translating anymore.
+     * Was 12 s: tinyasr commits words 5-15 s after they were spoken (measured with the en-fa model),
+     * so on a slower phone most finals were stale before they reached the translator. A stale
+     * final still shows its draft translation.
+     */
+    val translationStaleMs: Long = 20_000,
     /**
      * Audio that piled up while the models were loading is skipped when it is longer than this:
      * recognition starts [overlapMs] before the newest audio instead of seconds behind.
