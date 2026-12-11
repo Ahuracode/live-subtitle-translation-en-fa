@@ -43,32 +43,12 @@ jobs:
       - name: Lint Checks
         run: ./gradlew ktlintCheck $LIVECAPTIONS_GRADLE_FLAGS
 
-        # Upload all build artifacts in separate steps. This can be shortened once https://github.com/actions/upload-artifact/pull/354 is merged.
-      - name: Upload artifact nextplayer-universal-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-universal-debug.apk
-          path: ./app/build/outputs/apk/debug/app-universal-debug.apk
-      - name: Upload artifact nextplayer-arm64-v8a-debug.apk
+        # Only arm64-v8a is produced (no universal or other-ABI APKs).
+      - name: Upload debug APK (arm64-v8a)
         uses: actions/upload-artifact@v7
         with:
           name: nextplayer-arm64-v8a-debug.apk
-          path: ./app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-      - name: Upload artifact nextplayer-armeabi-v7a-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-armeabi-v7a-debug.apk
-          path: ./app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
-      - name: Upload artifact nextplayer-x86_64-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-x86_64-debug.apk
-          path: ./app/build/outputs/apk/debug/app-x86_64-debug.apk
-      - name: Upload artifact nextplayer-x86-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-x86-debug.apk
-          path: ./app/build/outputs/apk/debug/app-x86-debug.apk
+          path: ./app/build/outputs/apk/debug/*.apk
 
       - name: Upload build reports
         if: always()
@@ -84,7 +64,8 @@ jobs:
     env:
       # this workflow does not build the Rust speech libraries (live-captions-apk.yaml does):
       # build without the live captions engine instead of failing the native-libs check
-      LIVECAPTIONS_GRADLE_FLAGS: -Plivecaptions.native=false
+      # the emulator is x86_64, so this job also packages x86_64 native code
+      LIVECAPTIONS_GRADLE_FLAGS: -Plivecaptions.native=false -Papp.abis=arm64-v8a,x86_64
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

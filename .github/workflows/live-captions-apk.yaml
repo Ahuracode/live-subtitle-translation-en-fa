@@ -31,10 +31,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Rust with Android targets
+      - name: Set up Rust with the arm64 Android target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Cache Rust builds
         uses: actions/cache@v4
@@ -45,7 +45,7 @@ jobs:
             core/livecaptions/native/third_party/*/target
           key: rust-${{ runner.os }}-${{ hashFiles('core/livecaptions/native/build-rust-libs.sh') }}
 
-      - name: Build tinyasr and tinylid (Rust static libraries)
+      - name: Build tinyasr (Rust static library, arm64-v8a only)
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -53,40 +53,63 @@ jobs:
           export CXX_aarch64_linux_android="$TC/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$TC/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android24-clang"
-          export CC_x86_64_linux_android="$TC/x86_64-linux-android24-clang"
-          export CXX_x86_64_linux_android="$TC/x86_64-linux-android24-clang++"
-          export AR_x86_64_linux_android="$TC/llvm-ar"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TC/x86_64-linux-android24-clang"
           chmod +x core/livecaptions/native/build-rust-libs.sh
-          core/livecaptions/native/build-rust-libs.sh arm64-v8a x86_64
+          core/livecaptions/native/build-rust-libs.sh arm64-v8a
           ls -la core/livecaptions/native/out/*
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build release APK (R8 + resource shrinking, arm64-v8a only)
+        # No release keystore exists in CI, so the release variant is signed with the shared
+        # debug key: the APK installs, but it is not a Play Store signing identity.
+        run: ./gradlew assembleRelease -PreleaseSigning=debug --stacktrace
 
       - name: Live captions unit tests
         run: ./gradlew :core:livecaptions:testDebugUnitTest
 
-      - name: Verify arm64 ASR library is packaged in an APK
+      - name: Verify APK is arm64-only, self-contained and model-free
         shell: bash
         run: |
-          found=false
-          while IFS= read -r -d '' apk; do
-            if unzip -Z1 "$apk" | grep -Fxq 'lib/arm64-v8a/liblivecaptions_asr.so'; then
-              echo "Verified arm64 ASR library in: $apk"
-              found=true
-            fi
-          done < <(find app/build/outputs/apk -type f -name '*.apk' -print0)
-          if [[ "$found" != "true" ]]; then
-            echo "::error::No APK contains lib/arm64-v8a/liblivecaptions_asr.so"
+          set -euo pipefail
+          mapfile -d '' apks < <(find app/build/outputs/apk/release -type f -name '*.apk' -print0)
+          if [ ${#apks[@]} -ne 1 ]; then
+            echo "::error::Expected exactly one APK, found ${#apks[@]}"
+            printf '  %s\n' "${apks[@]}"
             exit 1
+          fi
+          apk="${apks[0]}"
+          echo "APK: $apk ($(du -h "$apk" | cut -f1))"
+
+          if [[ "$apk" == *universal* ]]; then
+            echo "::error::Universal APK must not be built"
+            exit 1
+          fi
+
+          contents="$(unzip -Z1 "$apk")"
+          if ! grep -Fxq 'lib/arm64-v8a/liblivecaptions_asr.so' <<< "$contents"; then
+            echo "::error::APK is missing lib/arm64-v8a/liblivecaptions_asr.so"
+            exit 1
+          fi
+
+          other_abis="$(grep -E '^lib/' <<< "$contents" | cut -d/ -f2 | sort -u | grep -vx 'arm64-v8a' || true)"
+          if [ -n "$other_abis" ]; then
+            echo "::error::APK ships non-arm64 native code: $other_abis"
+            exit 1
+          fi
+
+          # Models are downloaded on first use (ModelCatalog), so the APK must carry none.
+          if grep -E '\.onnx$|\.tzf$|marian-en-fa/' <<< "$contents"; then
+            echo "::error::APK bundles ASR/translation model data"
+            exit 1
+          fi
+
+          if unzip -Z1 "$apk" | grep -Fxq 'AndroidManifest.xml'; then
+            echo "Verified: single arm64-v8a release APK, native engine present, no models bundled"
           fi
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: live-captions-apks
-          path: app/build/outputs/apk/debug/*.apk
+          name: live-captions-apk-arm64-v8a
+          path: app/build/outputs/apk/release/*.apk
 
       - name: Publish GitHub Release (on tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -94,11 +117,12 @@ jobs:
         with:
           name: ${{ github.ref_name }}
           generate_release_notes: true
-          files: app/build/outputs/apk/debug/*.apk
+          files: app/build/outputs/apk/release/*.apk
           body: |
             زیرنویس زنده‌ی انگلیسی به فارسی (Live subtitle translation, English to Persian).
-            APK برای گوشی‌های معمولی: نسخه‌ی arm64-v8a. نسخه‌ی x86_64 برای شبیه‌ساز است.
-            این نسخه debug است و با کلید debug امضا شده.
+            فقط arm64-v8a؛ APK یونیورسال ساخته نمی‌شود. نسخه‌ی release با R8 و حذف منابع بلااستفاده.
+            مدل‌های ASR و ترجمه داخل APK نیستند و در اولین استفاده دانلود می‌شوند.
+            امضا: کلید debug (نصب‌شدنی، ولی نه برای انتشار در Play).
 
       - name: Upload build reports
         if: always()

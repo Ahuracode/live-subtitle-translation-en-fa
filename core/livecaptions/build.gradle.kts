@@ -6,9 +6,8 @@ plugins {
 }
 
 // The JNI bridge links the tinyasr static library built from Rust by
-// native/build-rust-libs.sh. Only arm64-v8a and x86_64 carry the engine (tinyasr does not
-// support armeabi-v7a/x86): on other ABIs the libraries are absent and live captions report
-// that they are not available on this device.
+// native/build-rust-libs.sh. Only arm64-v8a is built and shipped: the APK is arm64-only, so
+// there is no emulator (x86_64) variant to keep native code for.
 //
 // A build without the Rust libraries would ship an APK whose captions can never work, so it
 // fails unless that is asked for explicitly with -Plivecaptions.native=false (CI jobs that do
@@ -16,7 +15,6 @@ plugins {
 val tinyLibsDir = layout.projectDirectory.dir("native/out").asFile
 val engineAbis = listOf(
     "arm64-v8a",
-    "x86_64",
 )
 val buildNative = providers.gradleProperty("livecaptions.native").orNull != "false"
 val requiredNativeFiles = engineAbis.map { abi -> "$abi/libtinyasr.a" } + "include/tinyasr.h"
@@ -37,9 +35,8 @@ val checkLiveCaptionsNativeLibs by tasks.registering {
                 appendLine("Live captions native libraries are missing:")
                 missing.forEach { appendLine("  $it") }
                 append("Build them with core/livecaptions/native/build-rust-libs.sh ")
-                append("(needs Rust with the aarch64-linux-android and x86_64-linux-android ")
-                append("targets), or build without the captions engine with ")
-                append("-Plivecaptions.native=false.")
+                append("(needs Rust with the aarch64-linux-android target), or build without ")
+                append("the captions engine with -Plivecaptions.native=false.")
             }
             throw GradleException(message)
         }
