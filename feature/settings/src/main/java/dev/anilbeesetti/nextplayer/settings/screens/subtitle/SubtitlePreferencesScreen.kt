@@ -626,6 +626,27 @@ private fun LiveCaptionsPreferences(
             icon = NextIcons.Delete,
             enabled = missing < state.liveCaptionsTotalBytes,
             onClick = { onAction(SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels) },
+        )
+        PreferenceSwitch(
+            title = stringResource(id = R.string.live_captions_debug_english),
+            description = stringResource(id = R.string.live_captions_debug_english_desc),
+            icon = NextIcons.BugReport,
+            isChecked = prefs.liveCaptionsShowEnglishDebug,
+            onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsShowEnglishDebug) },
+            isLastItem = true,
+        )
+    }
+    ListSectionTitle(text = stringResource(id = R.string.live_captions_logging))
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        PreferenceSwitch(
+            title = stringResource(id = R.string.live_captions_verbose_logging),
+            description = stringResource(id = R.string.live_captions_verbose_logging_desc),
+            icon = NextIcons.BugReport,
+            isChecked = prefs.liveCaptionsVerboseLogging,
+            onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsVerboseLogging) },
+            isFirstItem = true,
             isLastItem = true,
         )
     }

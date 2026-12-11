@@ -40,6 +40,7 @@ class SubtitlePreferencesViewModel(
         viewModelScope.launch {
             preferencesRepository.playerPreferences.collect { preferences ->
                 liveCaptionsController.setModelMirror(preferences.liveCaptionsModelMirror)
+                liveCaptionsController.setVerboseLogging(preferences.liveCaptionsVerboseLogging)
                 stateInternal.update { currentState ->
                     currentState.copy(preferences = preferences)
                 }
@@ -124,6 +125,14 @@ class SubtitlePreferencesViewModel(
 
             is SubtitlePreferencesUiEvent.UpdateLiveCaptionsCt2ModelDir -> updatePreferences {
                 it.copy(liveCaptionsCt2ModelDir = action.value.trim())
+            }
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsShowEnglishDebug -> updatePreferences {
+                it.copy(liveCaptionsShowEnglishDebug = !it.liveCaptionsShowEnglishDebug)
+            }
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsVerboseLogging -> updatePreferences {
+                it.copy(liveCaptionsVerboseLogging = !it.liveCaptionsVerboseLogging)
             }
         }
     }
@@ -292,4 +301,6 @@ sealed interface SubtitlePreferencesUiEvent {
     data class UpdateLiveCaptionsTranslator(val value: LiveCaptionsTranslator) :
         SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsCt2ModelDir(val value: String) : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsShowEnglishDebug : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsVerboseLogging : SubtitlePreferencesUiEvent
 }
