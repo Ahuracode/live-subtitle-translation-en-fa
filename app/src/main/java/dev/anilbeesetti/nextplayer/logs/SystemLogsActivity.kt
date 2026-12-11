@@ -99,11 +99,13 @@ private fun levelRank(level: Char): Int {
     return if (index < 0) 0 else index
 }
 
-private fun matchesQuery(text: String, query: String): Boolean =
-    query.isBlank() || text.contains(
+private fun matchesQuery(text: String, query: String): Boolean {
+    if (query.isBlank()) return true
+    return text.contains(
         query,
         ignoreCase = true,
     )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -285,7 +287,9 @@ private fun SystemLogsScreen(onBack: () -> Unit) {
                         onClick = {
                             val text = reportText ?: return@IconButton
                             scope.launch {
-                                val uri = withContext(Dispatchers.IO) { writeCacheFile(context, text) }
+                                val uri = withContext(Dispatchers.IO) {
+                                    writeCacheFile(context, text)
+                                }
                                 if (uri != null) shareLogs(context, uri)
                             }
                         },

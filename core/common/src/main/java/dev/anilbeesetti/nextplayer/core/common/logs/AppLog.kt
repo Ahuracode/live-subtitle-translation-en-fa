@@ -98,11 +98,13 @@ object AppLog {
         DIRECTORY,
     ).apply { mkdirs() }
 
-    fun crashReports(context: Context): List<File> =
-        crashDirectory(context)
+    fun crashReports(context: Context): List<File> {
+        val reports = crashDirectory(context)
             .listFiles { file -> file.isFile && file.name.startsWith(CRASH_PREFIX) }
+        return reports
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
+    }
 
     fun deleteCrashReports(context: Context) {
         crashReports(context).forEach { file -> file.delete() }
@@ -151,7 +153,9 @@ object AppLog {
             appendLine("Exception: ${error.javaClass.name}: ${error.message}")
             appendLine()
             appendLine("--- recent app events (last $CRASH_TAIL_ENTRIES) ---")
-            snapshot().takeLast(CRASH_TAIL_ENTRIES).forEach { entry -> appendLine(formatEntry(entry)) }
+            snapshot()
+                .takeLast(CRASH_TAIL_ENTRIES)
+                .forEach { entry -> appendLine(formatEntry(entry)) }
             appendLine()
             appendLine("--- stack trace ---")
             appendLine(error.stackTraceToString())
