@@ -73,7 +73,10 @@ object SystemLogsReader {
             }
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("Build id: ${Build.DISPLAY}")
-            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}, ${Build.PRODUCT})")
+            appendLine(
+                "Device: ${Build.MANUFACTURER} ${Build.MODEL} " +
+                    "(${Build.DEVICE}, ${Build.PRODUCT})",
+            )
             appendLine("Hardware: ${Build.HARDWARE} / ${Build.BOARD}")
             appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
             appendLine("Locale: ${Locale.getDefault().toLanguageTag()}")
@@ -89,8 +92,8 @@ object SystemLogsReader {
         }.trimEnd()
     }
 
-    private fun crashReports(context: Context): List<CrashReport> =
-        AppLog.crashReports(context)
+    private fun crashReports(context: Context): List<CrashReport> {
+        return AppLog.crashReports(context)
             .take(MAX_CRASH_FILES)
             .mapNotNull { file ->
                 runCatching {
@@ -106,6 +109,7 @@ object SystemLogsReader {
                     )
                 }.getOrNull()
             }
+    }
 
     private class Logcat(val lines: List<String>, val truncated: Boolean)
 
