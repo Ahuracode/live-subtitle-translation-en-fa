@@ -579,7 +579,10 @@ class LiveCaptionsEngineTest {
             }
         }
         val engine = LiveCaptionsEngine(
-            wordsFactory(translator, periodAfter = 6),
+            wordsFactory(
+                translator,
+                periodAfter = 6,
+            ),
             subtitles,
             LiveCaptionsConfig(
                 speculativeDebounceMs = 0,
@@ -588,18 +591,35 @@ class LiveCaptionsEngineTest {
         )
         engine.start()
         waitFor { engine.isReady }
-        feed(engine, seconds = 2, startUs = 0)
+        feed(
+            engine,
+            seconds = 2,
+            startUs = 0,
+        )
         assertTrue(speculativeFinished.await(5, TimeUnit.SECONDS))
         waitFor { subtitles.current().draft?.translatedText == "ترجمه موقت" }
 
-        feed(engine, seconds = 1, startUs = 2_000_000L)
+        feed(
+            engine,
+            seconds = 1,
+            startUs = 2_000_000L,
+        )
         waitFor {
             subtitles.current().finals.any { it.status != SegmentStatus.TRANSLATING }
         }
         val final = subtitles.current().finals.single()
-        assertEquals("ترجمه موقت", final.translatedText)
-        assertEquals(SegmentStatus.DONE, final.status)
-        assertEquals("ترجمه موقت", final.persianText)
+        assertEquals(
+            "ترجمه موقت",
+            final.translatedText,
+        )
+        assertEquals(
+            SegmentStatus.DONE,
+            final.status,
+        )
+        assertEquals(
+            "ترجمه موقت",
+            final.persianText,
+        )
         engine.close()
     }
 
