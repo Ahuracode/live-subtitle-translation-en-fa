@@ -410,8 +410,14 @@ class LiveCaptionsEngine(
      * word or for the end-of-turn. One chunk of slack covers the recognizer's own delay.
      */
     private fun closeSentenceAfterSilence(readIndex: Long) {
-        if (partialWords.isNotEmpty()) return
         val processedMs = epochStartMs + readIndex * 1000 / TARGET_SAMPLE_RATE
+        // ASR partials can remain cached after the speaker has stopped. Do not let a stale
+        // partial block the silence timer forever; give it the normal sentence gap to settle.
+        val latestPartialEndMs = partialWords.lastOrNull()?.endMs
+        if (latestPartialEndMs != null) {
+            if (processedMs - latestPartialEndMs < config.sentenceMaxGapMs) return
+            partialWords = emptyList()
+        }
         stabilizer.onSilence(processedMs - chunkMs)?.let {
             finalizeSentence(it)
             publishDraft()
@@ -607,9 +613,7 @@ class LiveCaptionsEngine(
         }
         while (translationQueue.size >= config.translationQueueCapacity) {
             val dropped = translationQueue.pollFirst() ?: break
-            subtitles.replaceIfPresent(
-                dropped.segment.copy(status = SegmentStatus.TRANSLATION_SKIPPED),
-            )
+            markTranslationUnavailable(dropped.segment, "TRANSLATION_DROPPED queue_capacity")
         }
         translationQueue.offerLast(
             QueuedSentence(
@@ -623,10 +627,7 @@ class LiveCaptionsEngine(
         val translator = try {
             factory.createTranslator().also { perf("translator ${it.label}") }
         } catch (t: Throwable) {
-            log(
-                "translator load failed",
-                t,
-            )
+            log("TRANSLATOR_LOAD_FAILED", t)
             null
         }
         try {
@@ -698,12 +699,12 @@ class LiveCaptionsEngine(
             )
             return
         }
-        if (translator == null ||
-            newestAudioMs() - segment.endTimeMs > config.translationStaleMs
-        ) {
-            subtitles.replaceIfPresent(
-                segment.copy(status = SegmentStatus.TRANSLATION_SKIPPED),
-            )
+        if (translator == null) {
+            markTranslationUnavailable(segment, "TRANSLATION_FAILED translator_unavailable")
+            return
+        }
+        if (newestAudioMs() - segment.endTimeMs > config.translationStaleMs) {
+            markTranslationUnavailable(segment, "TRANSLATION_SKIPPED stale_sentence")
             return
         }
         val waitMs = ageMs(queued.queuedAtNs)
@@ -711,25 +712,30 @@ class LiveCaptionsEngine(
         val translated = try {
             PersianText.normalize(translator.translate(segment.originalText))
         } catch (t: Throwable) {
-            log(
-                "translation failed",
-                t,
-            )
+            log("TRANSLATION_FAILED sentenceId=${segment.id}", t)
             null
         }
         val availableAtMs = newestAudioMs()
+        // A speculative Persian prefix may already be visible. A failed/blank final pass must
+        // not erase that usable text or mark the segment as unrenderable.
+        val finalText = translated?.takeIf { it.isNotBlank() }
+            ?: segment.translatedText?.takeIf { it.isNotBlank() }
+        val finalStatus = if (finalText.isNullOrBlank()) {
+            SegmentStatus.TRANSLATION_SKIPPED
+        } else {
+            SegmentStatus.DONE
+        }
         // only if the sentence is still shown: a re-recognition may have replaced it
         subtitles.replaceIfPresent(
             segment.copy(
-                translatedText = translated?.takeIf { it.isNotBlank() },
-                status = if (translated.isNullOrBlank()) {
-                    SegmentStatus.TRANSLATION_SKIPPED
-                } else {
-                    SegmentStatus.DONE
-                },
+                translatedText = finalText,
+                status = finalStatus,
                 availableAtMs = availableAtMs,
             ),
         )
+        if (translated.isNullOrBlank() && !finalText.isNullOrBlank()) {
+            log("TRANSLATION_FALLBACK_PRESERVED sentenceId=${segment.id}", null)
+        }
         perf(
             "final ${translator.label} mt=${ageMs(started)}ms wait=${waitMs}ms " +
                 "words=${segment.words.size} chars=${segment.originalText.length} " +
@@ -738,16 +744,16 @@ class LiveCaptionsEngine(
     }
 
     private fun translateSpeculative(translator: SentenceTranslator?, request: SpeculativeRequest) {
-        translator ?: return
+        if (translator == null) {
+            log("TRANSLATION_FAILED speculative translator_unavailable seq=${request.seq}", null)
+            return
+        }
         if (request.generation != subtitles.generation) return // seeked away
         val started = System.nanoTime()
         val translated = try {
             PersianText.normalize(translator.translate(request.text))
         } catch (t: Throwable) {
-            log(
-                "speculative translation failed",
-                t,
-            )
+            log("TRANSLATION_FAILED speculative seq=${request.seq}", t)
             return
         }
         if (translated.isBlank()) return
@@ -769,6 +775,22 @@ class LiveCaptionsEngine(
             "speculative ${translator.label} mt=${ageMs(started)}ms " +
                 "since-request=${ageMs(request.requestedAtNs)}ms words=${request.words}",
         )
+    }
+
+    /**
+     * Marks an unavailable translation without discarding a speculative Persian result already
+     * attached to the segment. The overlay hides TRANSLATION_SKIPPED segments, so a segment with
+     * usable text must remain DONE.
+     */
+    private fun markTranslationUnavailable(
+        segment: SubtitleSegment,
+        stage: String,
+        cause: Throwable? = null,
+    ) {
+        val retainedText = segment.translatedText?.takeIf { it.isNotBlank() }
+        val status = if (retainedText == null) SegmentStatus.TRANSLATION_SKIPPED else SegmentStatus.DONE
+        subtitles.replaceIfPresent(segment.copy(translatedText = retainedText, status = status))
+        log("$stage sentenceId=${segment.id} retainedSpeculative=${retainedText != null}", cause)
     }
 
     private fun ageMs(sinceNs: Long): Long = (System.nanoTime() - sinceNs) / 1_000_000

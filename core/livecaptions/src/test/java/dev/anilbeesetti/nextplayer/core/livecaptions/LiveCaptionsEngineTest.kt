@@ -5,6 +5,7 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrWord
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
@@ -560,6 +561,45 @@ class LiveCaptionsEngineTest {
             1,
             translator.calls.count { it == "w0 w1 w2 w3 w4" },
         )
+        engine.close()
+    }
+
+    @Test
+    fun failedFinalTranslationDoesNotEraseAnExistingSpeculativePersianResult() {
+        val subtitles = SubtitleManager()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val speculativeFinished = CountDownLatch(1)
+        val translator = object : SentenceTranslator {
+            override fun translate(sentence: String): String {
+                if (calls.getAndIncrement() == 0) {
+                    speculativeFinished.countDown()
+                    return "ترجمه موقت"
+                }
+                throw IllegalStateException("simulated final translation failure")
+            }
+        }
+        val engine = LiveCaptionsEngine(
+            wordsFactory(translator, periodAfter = 6),
+            subtitles,
+            LiveCaptionsConfig(
+                speculativeDebounceMs = 0,
+                maxStartBacklogMs = Long.MAX_VALUE,
+            ),
+        )
+        engine.start()
+        waitFor { engine.isReady }
+        feed(engine, seconds = 2, startUs = 0)
+        assertTrue(speculativeFinished.await(5, TimeUnit.SECONDS))
+        waitFor { subtitles.current().draft?.translatedText == "ترجمه موقت" }
+
+        feed(engine, seconds = 1, startUs = 2_000_000L)
+        waitFor {
+            subtitles.current().finals.any { it.status != SegmentStatus.TRANSLATING }
+        }
+        val final = subtitles.current().finals.single()
+        assertEquals("ترجمه موقت", final.translatedText)
+        assertEquals(SegmentStatus.DONE, final.status)
+        assertEquals("ترجمه موقت", final.persianText)
         engine.close()
     }
 

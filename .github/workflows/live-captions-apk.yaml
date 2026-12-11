@@ -65,8 +65,22 @@ jobs:
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Live captions unit tests
-        continue-on-error: true
         run: ./gradlew :core:livecaptions:testDebugUnitTest
+
+      - name: Verify arm64 ASR library is packaged in an APK
+        shell: bash
+        run: |
+          found=false
+          while IFS= read -r -d '' apk; do
+            if unzip -Z1 "$apk" | grep -Fxq 'lib/arm64-v8a/liblivecaptions_asr.so'; then
+              echo "Verified arm64 ASR library in: $apk"
+              found=true
+            fi
+          done < <(find app/build/outputs/apk -type f -name '*.apk' -print0)
+          if [[ "$found" != "true" ]]; then
+            echo "::error::No APK contains lib/arm64-v8a/liblivecaptions_asr.so"
+            exit 1
+          fi
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
