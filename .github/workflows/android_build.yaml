@@ -12,6 +12,10 @@ jobs:
   build:
     name: Build apk and run tests
     runs-on: ubuntu-latest
+    env:
+      # this workflow does not build the Rust speech libraries (live-captions-apk.yaml does):
+      # build without the live captions engine instead of failing the native-libs check
+      LIVECAPTIONS_GRADLE_FLAGS: -Plivecaptions.native=false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -29,42 +33,22 @@ jobs:
           gradle-home-cache-cleanup: true
 
       - name: Build Project with gradle
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug $LIVECAPTIONS_GRADLE_FLAGS
 
       - name: Run Local Tests
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-        run: ./gradlew test
+        run: ./gradlew test $LIVECAPTIONS_GRADLE_FLAGS
 
       - name: Lint Checks
-        run: ./gradlew ktlintCheck
+        run: ./gradlew ktlintCheck $LIVECAPTIONS_GRADLE_FLAGS
 
-        # Upload all build artifacts in separate steps. This can be shortened once https://github.com/actions/upload-artifact/pull/354 is merged.
-      - name: Upload artifact nextplayer-universal-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-universal-debug.apk
-          path: ./app/build/outputs/apk/debug/app-universal-debug.apk
-      - name: Upload artifact nextplayer-arm64-v8a-debug.apk
+        # Only arm64-v8a is produced (no universal or other-ABI APKs).
+      - name: Upload debug APK (arm64-v8a)
         uses: actions/upload-artifact@v7
         with:
           name: nextplayer-arm64-v8a-debug.apk
-          path: ./app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-      - name: Upload artifact nextplayer-armeabi-v7a-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-armeabi-v7a-debug.apk
-          path: ./app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
-      - name: Upload artifact nextplayer-x86_64-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-x86_64-debug.apk
-          path: ./app/build/outputs/apk/debug/app-x86_64-debug.apk
-      - name: Upload artifact nextplayer-x86-debug.apk
-        uses: actions/upload-artifact@v7
-        with:
-          name: nextplayer-x86-debug.apk
-          path: ./app/build/outputs/apk/debug/app-x86-debug.apk
+          path: ./app/build/outputs/apk/debug/*.apk
 
       - name: Upload build reports
         if: always()
@@ -77,6 +61,11 @@ jobs:
     name: Instrumentation tests (Google ATD API 35)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # this workflow does not build the Rust speech libraries (live-captions-apk.yaml does):
+      # build without the live captions engine instead of failing the native-libs check
+      # the emulator is x86_64, so this job also packages x86_64 native code
+      LIVECAPTIONS_GRADLE_FLAGS: -Plivecaptions.native=false -Papp.abis=arm64-v8a,x86_64
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -103,7 +92,7 @@ jobs:
           target: google_atd
           arch: x86_64
           profile: pixel_6a
-          script: ./gradlew connectedDebugAndroidTest --no-parallel --max-workers=2 --stacktrace
+          script: ./gradlew connectedDebugAndroidTest $LIVECAPTIONS_GRADLE_FLAGS --no-parallel --max-workers=2 --stacktrace
 
       - name: Upload instrumentation reports
         if: always()

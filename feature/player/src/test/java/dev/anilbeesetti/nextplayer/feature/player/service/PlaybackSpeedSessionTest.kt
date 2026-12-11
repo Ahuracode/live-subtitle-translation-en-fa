@@ -17,6 +17,7 @@ import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.fake.FakeMediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.fake.FakePreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkClientFactory
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkConnectionResolver
 import dev.anilbeesetti.nextplayer.core.media.network.datasource.NetworkSessions
@@ -66,6 +67,7 @@ class PlaybackSpeedSessionTest {
                         applicationScope
                     }
                     single<PreferencesRepository> { preferences }
+                    single { LiveCaptionsController(RuntimeEnvironment.getApplication()) }
                     single<MediaRepository> {
                         object : MediaRepository by FakeMediaRepository() {
                             override suspend fun getVideoState(uri: String): VideoState? {

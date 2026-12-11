@@ -113,6 +113,7 @@ enum class Setting {
     SUBTITLE,
     GENERAL,
     ABOUT,
+    LOGS,
 }
 
 private enum class SettingRow(
@@ -168,5 +169,11 @@ private enum class SettingRow(
         descriptionResId = R.string.about_description,
         icon = NextIcons.Info,
         setting = Setting.ABOUT,
+    ),
+    LOGS(
+        titleResId = R.string.logs_name,
+        descriptionResId = R.string.logs_description,
+        icon = NextIcons.BugReport,
+        setting = Setting.LOGS,
     ),
 }

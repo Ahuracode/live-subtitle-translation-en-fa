@@ -1,0 +1,5 @@
+/build
+/native/out/
+/native/third_party/
+/native/ct2-out/
+/native/ct2-build/

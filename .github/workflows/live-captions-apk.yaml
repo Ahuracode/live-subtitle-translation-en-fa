@@ -1,0 +1,252 @@
+name: Live Captions APK
+
+on:
+  push:
+    branches: [ main, feature/live-captions ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-captions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build APK with live captions
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Rust with the arm64 Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/livecaptions/native/third_party/*/target
+          key: rust-${{ runner.os }}-${{ hashFiles('core/livecaptions/native/build-rust-libs.sh') }}
+
+      - name: Build tinyasr (Rust static library, arm64-v8a only)
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TC/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$TC/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$TC/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC/aarch64-linux-android24-clang"
+          chmod +x core/livecaptions/native/build-rust-libs.sh
+          core/livecaptions/native/build-rust-libs.sh arm64-v8a
+          ls -la core/livecaptions/native/out/*
+
+      - name: Build release APK (R8 + resource shrinking, arm64-v8a only)
+        # No release keystore exists in CI, so the release variant is signed with the shared
+        # debug key: the APK installs, but it is not a Play Store signing identity.
+        run: ./gradlew assembleRelease -PreleaseSigning=debug --stacktrace
+
+      - name: Live captions unit tests
+        run: ./gradlew :core:livecaptions:testDebugUnitTest
+
+      - name: Verify APK is arm64-only, self-contained and model-free
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' apks < <(find app/build/outputs/apk/release -type f -name '*.apk' -print0)
+          if [ ${#apks[@]} -ne 1 ]; then
+            echo "::error::Expected exactly one APK, found ${#apks[@]}"
+            printf '  %s\n' "${apks[@]}"
+            exit 1
+          fi
+          apk="${apks[0]}"
+          echo "APK: $apk ($(du -h "$apk" | cut -f1))"
+
+          if [[ "$apk" == *universal* ]]; then
+            echo "::error::Universal APK must not be built"
+            exit 1
+          fi
+
+          contents="$(unzip -Z1 "$apk")"
+          if ! grep -Fxq 'lib/arm64-v8a/liblivecaptions_asr.so' <<< "$contents"; then
+            echo "::error::APK is missing lib/arm64-v8a/liblivecaptions_asr.so"
+            exit 1
+          fi
+
+          other_abis="$(grep -E '^lib/' <<< "$contents" | cut -d/ -f2 | sort -u | grep -vx 'arm64-v8a' || true)"
+          if [ -n "$other_abis" ]; then
+            echo "::error::APK ships non-arm64 native code: $other_abis"
+            exit 1
+          fi
+
+          # Models are downloaded on first use (ModelCatalog), so the APK must carry none.
+          if grep -E '\.onnx$|\.tzf$|marian-en-fa/' <<< "$contents"; then
+            echo "::error::APK bundles ASR/translation model data"
+            exit 1
+          fi
+
+          if unzip -Z1 "$apk" | grep -Fxq 'AndroidManifest.xml'; then
+            echo "Verified: single arm64-v8a release APK, native engine present, no models bundled"
+          fi
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-captions-apk-arm64-v8a
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Publish GitHub Release (on tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: app/build/outputs/apk/release/*.apk
+          body: |
+            زیرنویس زنده‌ی انگلیسی به فارسی (Live subtitle translation, English to Persian).
+            فقط arm64-v8a؛ APK یونیورسال ساخته نمی‌شود. نسخه‌ی release با R8 و حذف منابع بلااستفاده.
+            مدل‌های ASR و ترجمه داخل APK نیستند و در اولین استفاده دانلود می‌شوند.
+            امضا: کلید debug (نصب‌شدنی، ولی نه برای انتشار در Play).
+
+      - name: Upload build reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: '**/build/reports'
+
+  host-model-tests:
+    # Runs the live captions tests against the real models on the host JVM: tokenizer and
+    # Marian translation against the Python reference, model hashes, and (when audio fixtures
+    # are configured) the full recognition pipeline. Informational: it downloads ~160 MB of
+    # models from GitHub/Hugging Face, so a network hiccup must not fail the APK build.
+    name: Real-model host tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    env:
+      MODELS_DIR: ${{ github.workspace }}/.livecaptions/models
+      FIXTURES_DIR: ${{ github.workspace }}/.livecaptions/audio
+      HOST_LIBS: ${{ github.workspace }}/.livecaptions/hostlibs
+      JARS_DIR: ${{ github.workspace }}/.livecaptions/jars
+      # optional repository variable: URL of a .zip or .tar.gz with the test audio
+      # (jfk.wav, ls*.wav, fa*.wav, librispeech_refs.txt, fa_refs.txt, ...)
+      FIXTURES_URL: ${{ vars.LIVECAPTIONS_FIXTURES_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/livecaptions/native/third_party/*/target
+          key: rust-host-${{ runner.os }}-${{ hashFiles('core/livecaptions/native/build-rust-libs.sh') }}
+
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.livecaptions/models
+          key: livecaptions-models-${{ hashFiles('core/livecaptions/src/main/java/dev/anilbeesetti/nextplayer/core/livecaptions/download/ModelCatalog.kt') }}
+
+      - name: Download models (SHA-256 checked)
+        run: |
+          chmod +x core/livecaptions/tools/*.sh
+          core/livecaptions/tools/fetch-models.sh "$MODELS_DIR"
+
+      - name: Build host JNI libraries
+        run: |
+          core/livecaptions/native/build-rust-libs.sh host
+          cmake -S core/livecaptions/src/main/cpp -B "$RUNNER_TEMP/jni-build" \
+            -DCMAKE_BUILD_TYPE=Release -DTINY_ABI=host \
+            -DTINY_LIBS_DIR="$PWD/core/livecaptions/native/out" \
+            -DTINY_INCLUDE_DIR="$PWD/core/livecaptions/native/out/include"
+          cmake --build "$RUNNER_TEMP/jni-build" -j 2
+          mkdir -p "$HOST_LIBS"
+          cp "$RUNNER_TEMP"/jni-build/liblivecaptions_*.so "$HOST_LIBS/"
+          ls -la "$HOST_LIBS"
+
+      - name: Download test audio fixtures (optional)
+        run: |
+          if [ -z "$FIXTURES_URL" ]; then
+            echo "::notice::LIVECAPTIONS_FIXTURES_URL is not set: audio-dependent tests are skipped"
+            exit 0
+          fi
+          mkdir -p "$FIXTURES_DIR"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/fixtures" "$FIXTURES_URL"
+          case "$FIXTURES_URL" in
+            *.zip) unzip -q -o "$RUNNER_TEMP/fixtures" -d "$FIXTURES_DIR" ;;
+            *) tar -xf "$RUNNER_TEMP/fixtures" -C "$FIXTURES_DIR" ;;
+          esac
+          # accept archives with one top-level folder
+          inner="$(find "$FIXTURES_DIR" -name jfk.wav -o -name librispeech_refs.txt | head -n 1)"
+          if [ -n "$inner" ] && [ "$(dirname "$inner")" != "$FIXTURES_DIR" ]; then
+            mv "$(dirname "$inner")"/* "$FIXTURES_DIR"/
+          fi
+          ls "$FIXTURES_DIR"
+
+      - name: Fetch Kotlin compiler and test libraries
+        run: |
+          v() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" gradle/libs.versions.toml; }
+          KOTLIN="$(v kotlin)"; ORT="$(v onnxruntime)"; COR="$(v kotlinxCoroutines)"
+          SER="$(v kotlinxSerializationJson)"; JUNIT="$(v junit4)"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kotlinc.zip" \
+            "https://github.com/JetBrains/kotlin/releases/download/v$KOTLIN/kotlin-compiler-$KOTLIN.zip"
+          unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$RUNNER_TEMP"
+          mkdir -p "$JARS_DIR"
+          m=https://repo1.maven.org/maven2
+          for path in \
+            "junit/junit/$JUNIT/junit-$JUNIT.jar" \
+            "org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar" \
+            "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/$COR/kotlinx-coroutines-core-jvm-$COR.jar" \
+            "org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/$SER/kotlinx-serialization-core-jvm-$SER.jar" \
+            "org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/$SER/kotlinx-serialization-json-jvm-$SER.jar" \
+            "com/microsoft/onnxruntime/onnxruntime/$ORT/onnxruntime-$ORT.jar"; do
+            curl -fsSL --retry 3 -o "$JARS_DIR/$(basename "$path")" "$m/$path"
+          done
+          ls "$JARS_DIR"
+
+      - name: Run host tests with the real models
+        run: |
+          set -o pipefail
+          audio=()
+          [ -n "$FIXTURES_URL" ] && audio=(AUDIO_DIR="$FIXTURES_DIR")
+          env KOTLINC="$RUNNER_TEMP/kotlinc/bin/kotlinc" OUT_DIR="$RUNNER_TEMP/host-tests" \
+            NATIVE_DIR="$HOST_LIBS" "${audio[@]}" \
+            bash core/livecaptions/tools/run-host-tests.sh 2>&1 | tee "$RUNNER_TEMP/host-tests.log"
+          grep -E "^OK \(|^Tests run:" "$RUNNER_TEMP/host-tests.log"
+
+      - name: Upload host test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-captions-host-tests
+          path: ${{ runner.temp }}/host-tests.log
+          if-no-files-found: ignore

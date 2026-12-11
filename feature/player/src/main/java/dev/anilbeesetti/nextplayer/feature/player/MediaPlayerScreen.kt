@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.theme.NextPlayerTheme
 import dev.anilbeesetti.nextplayer.feature.player.model.playbackDynamicRangeLabel
@@ -41,6 +42,7 @@ import dev.anilbeesetti.nextplayer.feature.player.state.rememberTapGestureState
 import dev.anilbeesetti.nextplayer.feature.player.state.rememberVideoZoomAndContentScaleState
 import dev.anilbeesetti.nextplayer.feature.player.state.rememberVolumeAndBrightnessGestureState
 import dev.anilbeesetti.nextplayer.feature.player.state.rememberVolumeState
+import dev.anilbeesetti.nextplayer.feature.player.ui.LiveCaptionsStyle
 import dev.anilbeesetti.nextplayer.feature.player.ui.PlayerErrorDialogs
 import dev.anilbeesetti.nextplayer.feature.player.ui.PlayerGestures
 import dev.anilbeesetti.nextplayer.feature.player.ui.PlayerVerticalGestureIndicators
@@ -54,7 +56,12 @@ val LocalUseMaterialYouControls = compositionLocalOf { false }
 
 @OptIn(UnstableApi::class)
 @Composable
-fun MediaPlayerScreen(viewModel: PlayerViewModel, player: Player?, api: PlayerApi? = null) {
+fun MediaPlayerScreen(
+    viewModel: PlayerViewModel,
+    player: Player?,
+    api: PlayerApi? = null,
+    liveCaptions: LiveCaptionsController? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     MediaPlayerContent(
@@ -62,6 +69,7 @@ fun MediaPlayerScreen(viewModel: PlayerViewModel, player: Player?, api: PlayerAp
         state = state,
         onAction = viewModel::onAction,
         api = api,
+        liveCaptions = liveCaptions,
     )
 }
 
@@ -72,6 +80,7 @@ internal fun MediaPlayerContent(
     state: PlayerUiState,
     onAction: (PlayerAction) -> Unit,
     api: PlayerApi? = null,
+    liveCaptions: LiveCaptionsController? = null,
 ) {
     val playerPreferences = state.playerPreferences
     val isPreview = LocalInspectionMode.current
@@ -211,6 +220,15 @@ internal fun MediaPlayerContent(
                     controlsVisible = controlsVisibilityState.controlsVisible &&
                         !controlsVisibilityState.controlsLocked,
                 ),
+                liveCaptions = liveCaptions,
+                liveCaptionsStyle = LiveCaptionsStyle(
+                    enabled = playerPreferences.liveCaptionsEnabled,
+                    textSizeSp = playerPreferences.liveCaptionsTextSize,
+                    textColor = playerPreferences.liveCaptionsTextColor,
+                    background = playerPreferences.liveCaptionsBackground,
+                    offsetY = playerPreferences.liveCaptionsOffsetY,
+                ),
+                onDisableLiveCaptions = { onAction(PlayerAction.SetLiveCaptionsEnabled(false)) },
             )
             if (volumeAndBrightnessGestureState != null) {
                 PlayerGestures(

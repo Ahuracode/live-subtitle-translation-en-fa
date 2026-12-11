@@ -8,6 +8,7 @@ import androidx.media3.session.MediaSession
 import dev.anilbeesetti.nextplayer.core.common.di.DiQualifiers
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.fake.FakePreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkClientFactory
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkConnectionResolver
 import dev.anilbeesetti.nextplayer.core.media.network.datasource.NetworkSessions
@@ -51,6 +52,7 @@ class PlayerServiceArtworkTest {
                 module {
                     single<CoroutineScope>(named(DiQualifiers.APPLICATION_SCOPE)) { scope }
                     single<PreferencesRepository> { FakePreferencesRepository() }
+                    single { LiveCaptionsController(RuntimeEnvironment.getApplication()) }
                     single {
                         NextDataSourceFactory(
                             RuntimeEnvironment.getApplication(),

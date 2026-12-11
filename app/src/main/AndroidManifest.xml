@@ -49,6 +49,11 @@
 
         <activity android:name=".crash.CrashActivity" />
 
+        <activity
+            android:name=".logs.SystemLogsActivity"
+            android:exported="false"
+            android:label="@string/logs_title" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

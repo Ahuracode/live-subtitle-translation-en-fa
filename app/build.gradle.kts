@@ -44,6 +44,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // CI has no release keystore: -PreleaseSigning=debug produces an installable
+            // release APK signed with the shared debug key (same key as debug builds).
+            if (providers.gradleProperty("releaseSigning").orNull == "debug") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
 
         getByName("debug") {
@@ -77,13 +82,15 @@ android {
 
             isEnable = !isBuildingBundle
             reset()
-            include(
-                "armeabi-v7a",
-                "arm64-v8a",
-                "x86",
-                "x86_64",
-            )
-            isUniversalApk = true
+            // Only arm64-v8a is shipped: the live captions engine is built for that ABI alone,
+            // so universal and other-ABI APKs would either bloat the download or ship captions
+            // that can never run. -Papp.abis=x86_64 exists only for the x86_64 emulator job.
+            val appAbis = (providers.gradleProperty("app.abis").orNull ?: "arm64-v8a")
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            include(*appAbis.toTypedArray())
+            isUniversalApk = false
         }
     }
 

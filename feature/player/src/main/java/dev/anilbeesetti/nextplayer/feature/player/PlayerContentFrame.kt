@@ -22,12 +22,15 @@ import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.model.VideoContentScale
 import dev.anilbeesetti.nextplayer.feature.player.extensions.toContentScale
 import dev.anilbeesetti.nextplayer.feature.player.state.CuesState
 import dev.anilbeesetti.nextplayer.feature.player.state.PictureInPictureState
 import dev.anilbeesetti.nextplayer.feature.player.state.SubtitlePositionState
 import dev.anilbeesetti.nextplayer.feature.player.state.VideoZoomAndContentScaleState
+import dev.anilbeesetti.nextplayer.feature.player.ui.LiveCaptionsOverlay
+import dev.anilbeesetti.nextplayer.feature.player.ui.LiveCaptionsStyle
 import dev.anilbeesetti.nextplayer.feature.player.ui.ShutterView
 import dev.anilbeesetti.nextplayer.feature.player.ui.SubtitleConfiguration
 import dev.anilbeesetti.nextplayer.feature.player.ui.SubtitleView
@@ -44,6 +47,9 @@ fun PlayerContentFrame(
     subtitlePositionState: SubtitlePositionState,
     videoVisible: Boolean = true,
     displayAspectRatio: Float? = null,
+    liveCaptions: LiveCaptionsController? = null,
+    liveCaptionsStyle: LiveCaptionsStyle? = null,
+    onDisableLiveCaptions: () -> Unit = {},
 ) {
     val presentationState = rememberPresentationState(player = player)
     val isInPictureInPictureMode = pictureInPictureState.isInPictureInPictureMode
@@ -114,6 +120,17 @@ fun PlayerContentFrame(
             isInPictureInPictureMode = isInPictureInPictureMode,
             configuration = subtitleConfiguration,
         )
+
+        if (liveCaptions != null && liveCaptionsStyle != null && !isInPictureInPictureMode) {
+            // laid out like the video surface, so captions stay inside the picture
+            LiveCaptionsOverlay(
+                controller = liveCaptions,
+                player = player,
+                style = liveCaptionsStyle,
+                onDisable = onDisableLiveCaptions,
+                modifier = videoModifier,
+            )
+        }
 
         if (videoVisible && presentationState.coverSurface) {
             ShutterView()

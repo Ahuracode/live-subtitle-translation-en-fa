@@ -2,6 +2,7 @@ package dev.anilbeesetti.nextplayer.feature.player.service
 
 import android.app.PendingIntent
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
@@ -33,6 +34,8 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.CommandButton
@@ -55,8 +58,13 @@ import dev.anilbeesetti.nextplayer.core.common.extensions.getLocalSubtitles
 import dev.anilbeesetti.nextplayer.core.common.extensions.getPath
 import dev.anilbeesetti.nextplayer.core.data.repository.MediaRepository
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsTuning
+import dev.anilbeesetti.nextplayer.core.livecaptions.TranslatorBackend
+import dev.anilbeesetti.nextplayer.core.livecaptions.audio.LiveCaptionsAudioTap
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkUri
 import dev.anilbeesetti.nextplayer.core.media.network.datasource.NextDataSourceFactory
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.LoopMode
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.model.Resume
@@ -105,6 +113,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -130,6 +140,8 @@ class PlayerService : MediaSessionService() {
     private val mediaRepository: MediaRepository by inject()
 
     private val imageLoader: ImageLoader by inject()
+
+    private val liveCaptionsController: LiveCaptionsController by inject()
 
     private val playerPreferences: PlayerPreferences
         get() = preferencesRepository.playerPreferences.value
@@ -309,6 +321,7 @@ class PlayerService : MediaSessionService() {
                 reason,
             )
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
+            liveCaptionsController.onMediaItemChanged()
             pendingHdrSwitch = null
             val sourceReload =
                 mediaItem?.mediaId == pendingSourceReloadId && pendingSourceReloadId != null
@@ -1092,12 +1105,28 @@ class PlayerService : MediaSessionService() {
         val renderersFactory = object : NextRenderersFactory(applicationContext) {
             override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory =
                 hdrToneMapping.codecFactory(super.getCodecAdapterFactory())
+
+            // Live captions read the decoded PCM here instead of decoding the audio a second
+            // time. The tap passes the audio through unchanged.
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf(LiveCaptionsAudioTap(liveCaptionsController.audioSink)))
+                .build()
         }.setDecoderManager(decoderManager = decoderManager)
 
         trackSelector = DefaultTrackSelector(applicationContext).apply {
             setParameters(
                 buildUponParameters()
-                    .setTunnelingEnabled(playerPreferences.enableTunneledPlayback)
+                    // tunneling bypasses the audio processors: no live captions with it
+                    .setTunnelingEnabled(
+                        playerPreferences.enableTunneledPlayback &&
+                            !playerPreferences.liveCaptionsEnabled,
+                    )
                     .setPreferredAudioLanguage(playerPreferences.preferredAudioLanguage)
                     .setPreferredTextLanguage(playerPreferences.preferredSubtitleLanguage),
             )
@@ -1135,7 +1164,61 @@ class PlayerService : MediaSessionService() {
             }
 
         decoderManager.attach(player = player)
+        player.addListener(
+            object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    liveCaptionsController.setPlaying(isPlaying)
+                }
+            },
+        )
         player.addAnalyticsListener(decoderAnalyticsListener)
+
+        // before the switch below, so captions start with the user's translator settings
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { prefs ->
+                    LiveCaptionsTuning(
+                        translatorBackend = prefs.liveCaptionsTranslator.toBackend(),
+                        ct2ModelDir = prefs.liveCaptionsCt2ModelDir,
+                        speculativeTranslation = prefs.liveCaptionsSpeculativeTranslation,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setTuning(it) }
+        }
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { it.liveCaptionsEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    liveCaptionsController.setEnabled(enabled)
+                    // the captions tap needs decoded PCM: no tunneling or offload while they are on
+                    trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                            .setTunnelingEnabled(
+                                playerPreferences.enableTunneledPlayback && !enabled,
+                            )
+                            .setAudioOffloadPreferences(
+                                if (enabled) {
+                                    TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                                        .setAudioOffloadMode(
+                                            TrackSelectionParameters.AudioOffloadPreferences
+                                                .AUDIO_OFFLOAD_MODE_DISABLED,
+                                        )
+                                        .build()
+                                } else {
+                                    TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
+                                },
+                            ),
+                    )
+                }
+        }
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { it.liveCaptionsModelMirror }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setModelMirror(it) }
+        }
 
         try {
             mediaSession = MediaSession.Builder(
@@ -1222,6 +1305,7 @@ class PlayerService : MediaSessionService() {
         artworkLoadJob?.cancel()
         loudnessEnhancer?.release()
         loudnessEnhancer = null
+        liveCaptionsController.release()
         mediaSession?.run {
             player.clearMediaItems()
             player.stop()
@@ -1752,3 +1836,9 @@ private val REMOTE_SCHEMES = setOf(
 // Vendor MediaCodec decoders can omit both acceleration flags.
 internal fun String.audioDecoderMode(): DecoderMode =
     if (startsWith("ffmpeg")) DecoderMode.FFMPEG else DecoderMode.HARDWARE
+
+private fun LiveCaptionsTranslator.toBackend(): TranslatorBackend = when (this) {
+    LiveCaptionsTranslator.MARIAN_CPU -> TranslatorBackend.MARIAN_ONNX_CPU
+    LiveCaptionsTranslator.MARIAN_NNAPI -> TranslatorBackend.MARIAN_ONNX_NNAPI
+    LiveCaptionsTranslator.CTRANSLATE2 -> TranslatorBackend.CTRANSLATE2
+}

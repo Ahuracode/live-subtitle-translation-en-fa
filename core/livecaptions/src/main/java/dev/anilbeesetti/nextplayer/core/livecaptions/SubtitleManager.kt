@@ -1,0 +1,234 @@
+package dev.anilbeesetti.nextplayer.core.livecaptions
+
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Keeps the captions of the current media item on the media timeline and publishes them to the
+ * UI. Final segments stay valid after a seek (they are tied to media time, so seeking back shows
+ * them again); results produced for an older [generation] are rejected, so nothing computed for
+ * a previous position can appear at the new one.
+ */
+class SubtitleManager(private val maxSegments: Int = 400) {
+    private val lock = Any()
+    private val finals = ArrayList<SubtitleSegment>() // sorted by startTimeMs
+    private var draft: SubtitleSegment? = null
+    private var draftTranslation: DraftTranslation? = null
+
+    /**
+     * Speculative translation of the committed words of the draft that starts at [startMs].
+     * [seq] grows with every request, so a late result never replaces a newer one.
+     */
+    data class DraftTranslation(
+        val seq: Long,
+        val generation: Int,
+        val startMs: Long,
+        val text: String,
+    )
+
+    @Volatile
+    var generation: Int = 0
+        private set
+
+    private val _snapshot = MutableStateFlow(CaptionSnapshot())
+    val snapshot: StateFlow<CaptionSnapshot> = _snapshot.asStateFlow()
+
+    /** New playback stream after a seek: drop the draft and start rejecting stale results. */
+    fun newGeneration(): Int = synchronized(lock) {
+        generation++
+        draft = null
+        draftTranslation = null
+        publish()
+        generation
+    }
+
+    /** New media item: forget everything. */
+    fun clear(): Int = synchronized(lock) {
+        generation++
+        finals.clear()
+        draft = null
+        draftTranslation = null
+        publish()
+        generation
+    }
+
+    /** Shows [segment] as the draft, with the speculative translation of its sentence, if any. */
+    fun setDraft(segment: SubtitleSegment?) {
+        synchronized(lock) {
+            if (segment != null && segment.generation != generation) return
+            val translation = draftTranslation
+            draft = if (segment != null && translation != null &&
+                translation.startMs == segment.startTimeMs
+            ) {
+                segment.copy(translatedText = translation.text)
+            } else {
+                segment
+            }
+            publish()
+        }
+    }
+
+    /**
+     * Publishes a speculative translation of the draft's sentence. Rejected when it belongs to an
+     * older generation, or a newer translation of the same sentence is already there. Returns
+     * whether it was taken.
+     */
+    fun setDraftTranslation(translation: DraftTranslation): Boolean = synchronized(lock) {
+        if (translation.generation != generation) return false
+        val current = draftTranslation
+        if (current != null && current.startMs == translation.startMs &&
+            current.seq >= translation.seq
+        ) {
+            return false
+        }
+        draftTranslation = translation
+        draft?.let { d ->
+            if (d.startTimeMs == translation.startMs) {
+                draft = d.copy(translatedText = translation.text)
+                publish()
+            }
+        }
+        true
+    }
+
+    /**
+     * Replaces the final segment with [segment]'s id, only if it is still there (a late
+     * translation or skip must not bring back a segment that a re-recognition, the size limit or
+     * a reset removed). Returns whether it was replaced.
+     */
+    fun replaceIfPresent(segment: SubtitleSegment): Boolean = synchronized(lock) {
+        if (segment.generation != generation) return false
+        val i = finals.indexOfFirst { it.id == segment.id }
+        if (i < 0) return false
+        finals[i] = segment
+        publish()
+        true
+    }
+
+    /** Adds or replaces (same id) a final segment. Returns false when it was stale. */
+    fun upsert(segment: SubtitleSegment): Boolean = synchronized(lock) {
+        if (segment.generation != generation) return false
+        val i = finals.indexOfFirst { it.id == segment.id }
+        if (i >= 0) {
+            finals[i] = segment
+        } else {
+            // a new final replaces anything it overlaps from an earlier pass over the same audio
+            finals.removeAll {
+                it.status != SegmentStatus.PARTIAL && overlapsMostly(
+                    it,
+                    segment,
+                )
+            }
+            val pos = finals.indexOfFirst { it.startTimeMs > segment.startTimeMs }.let {
+                if (it <
+                    0
+                ) {
+                    finals.size
+                } else {
+                    it
+                }
+            }
+            finals.add(
+                pos,
+                segment,
+            )
+            if (finals.size > maxSegments) finals.removeAt(0)
+        }
+        // the draft covered these words; it is replaced by the final
+        draft?.let { d ->
+            if (d.startTimeMs <= segment.endTimeMs &&
+                d.endTimeMs <= segment.endTimeMs
+            ) {
+                draft = null
+            }
+        }
+        publish()
+        true
+    }
+
+    fun current(): CaptionSnapshot = _snapshot.value
+
+    private fun publish() {
+        _snapshot.value = CaptionSnapshot(
+            finals.toList(),
+            draft,
+            generation,
+        )
+    }
+
+    private fun overlapsMostly(a: SubtitleSegment, b: SubtitleSegment): Boolean {
+        val overlap = minOf(
+            a.endTimeMs,
+            b.endTimeMs,
+        ) - maxOf(
+            a.startTimeMs,
+            b.startTimeMs,
+        )
+        val shorter = minOf(
+            a.endTimeMs - a.startTimeMs,
+            b.endTimeMs - b.startTimeMs,
+        ).coerceAtLeast(1)
+        return overlap * 2 > shorter
+    }
+}
+
+/** Immutable view of the captions for the UI. */
+data class CaptionSnapshot(
+    val finals: List<SubtitleSegment> = emptyList(),
+    val draft: SubtitleSegment? = null,
+    val generation: Int = 0,
+)
+
+/**
+ * Timestamp synchronizer: which caption to show at a media position. Pure function of the
+ * player's position (never the wall clock), so pause, seek and any playback speed just work.
+ */
+object CaptionTimeline {
+    /** Show a caption slightly before its first word. */
+    const val LEAD_MS = 150L
+
+    /** Keep a caption readable at least this long (media time) after it ends or arrives. */
+    const val HOLD_MS = 1_800L
+
+    /**
+     * The caption with Persian text to show at [positionMs]. Segments without Persian text yet
+     * (English still being recognized or translated, or a failed translation) are ignored, so the
+     * previous Persian line stays for its normal time instead of being replaced by English.
+     */
+    fun persianAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? = visibleAt(
+        CaptionSnapshot(
+            finals = snapshot.finals.filter { it.persianText != null },
+            draft = snapshot.draft?.takeIf { it.persianText != null },
+            generation = snapshot.generation,
+        ),
+        positionMs,
+    )
+
+    fun visibleAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? {
+        val draft = snapshot.draft
+        // the newest final whose window contains the position
+        var best: SubtitleSegment? = null
+        for (s in snapshot.finals) {
+            if (s.startTimeMs - LEAD_MS > positionMs) break
+            val until = maxOf(
+                s.endTimeMs,
+                s.availableAtMs,
+            ) + HOLD_MS
+            if (positionMs <= until) best = s
+        }
+        if (draft != null && draft.startTimeMs - LEAD_MS <= positionMs &&
+            positionMs <= maxOf(
+                draft.endTimeMs,
+                draft.availableAtMs,
+            ) + HOLD_MS &&
+            (best == null || draft.startTimeMs >= best.endTimeMs - LEAD_MS)
+        ) {
+            return draft
+        }
+        return best
+    }
+}

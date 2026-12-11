@@ -97,6 +97,12 @@ class PlayerViewModel(
             is PlayerAction.OnVideoZoomEvent -> onVideoZoomEvent(action.event)
 
             is PlayerAction.OnSubtitleOptionEvent -> onSubtitleOptionEvent(action.event)
+
+            is PlayerAction.SetLiveCaptionsEnabled -> viewModelScope.launch {
+                preferencesRepository.updatePlayerPreferences {
+                    it.copy(liveCaptionsEnabled = action.enabled)
+                }
+            }
         }
     }
 
@@ -230,4 +236,5 @@ sealed interface PlayerAction {
     data object ToggleTimeDisplay : PlayerAction
     data class OnVideoZoomEvent(val event: VideoZoomEvent) : PlayerAction
     data class OnSubtitleOptionEvent(val event: SubtitleOptionsEvent) : PlayerAction
+    data class SetLiveCaptionsEnabled(val enabled: Boolean) : PlayerAction
 }

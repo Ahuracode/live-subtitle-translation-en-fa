@@ -1,134 +1,99 @@
-![Next player banner](fastlane/metadata/android/en-US/images/featureGraphic.png)
+# Live Subtitle Translation EN→FA
 
-# Next Player
+## زیرنویس زنده ویدیو با ترجمهٔ انگلیسی به فارسی
 
-[![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/anilbeesetti/nextplayer.svg?logo=github&label=GitHub&cacheSeconds=3600)](https://github.com/anilbeesetti/nextplayer/releases/latest)
-[![Google Play](https://img.shields.io/endpoint?color=green&logo=google-play&url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Ddev.anilbeesetti.nextplayer%26l%3DGoogle%2520Play%26m%3Dv%24version)](https://play.google.com/store/apps/details?id=dev.anilbeesetti.nextplayer)
-[![IzzyOnDroid](https://img.shields.io/endpoint?url=https://apt.izzysoft.de/fdroid/api/v1/shield/dev.anilbeesetti.nextplayer)](https://apt.izzysoft.de/fdroid/index/apk/dev.anilbeesetti.nextplayer)
-[![F-Droid](https://img.shields.io/f-droid/v/dev.anilbeesetti.nextplayer?logo=f-droid&label=F-Droid&cacheSeconds=3600)](https://f-droid.org/packages/dev.anilbeesetti.nextplayer)
-[![GitHub all releases](https://img.shields.io/github/downloads/anilbeesetti/nextplayer/total?logo=github&cacheSeconds=3600)](https://github.com/anilbeesetti/nextplayer/releases/latest)
-[![Google Play](https://img.shields.io/endpoint?color=green&logo=google-play&url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Ddev.anilbeesetti.nextplayer%26l%3Ddownloads%26m%3D%24totalinstalls)](https://play.google.com/store/apps/details?id=dev.anilbeesetti.nextplayer)
-[![Weblate project translated](https://img.shields.io/weblate/progress/next-player?logo=weblate&logoColor=white&cacheSeconds=36000)](https://hosted.weblate.org/engage/next-player/)
+**یک پخش‌کنندهٔ ویدیوی اندروید با زیرنویس زندهٔ آفلاین و ترجمهٔ همزمان انگلیسی به فارسی.**
 
-Next Player is an Android native video player written in Kotlin. It provides a simple and easy-to-use interface for users to play videos on their
-Android devices
+وقتی ویدیویی پخش می‌شود، برنامه صدای آن را گوش می‌دهد، گفتار را روی خود گوشی به متن تبدیل می‌کند، زبان گفتار را تشخیص می‌دهد و اگر انگلیسی باشد آن را به فارسی ترجمه می‌کند. زیرنویس دقیقاً هم‌زمان با تصویر روی ویدیو نمایش داده می‌شود. همهٔ پردازش‌ها **کاملاً آفلاین** انجام می‌شود و صدای شما هرگز از گوشی خارج نمی‌شود.
 
-**This project is still in development and is expected to have bugs. Please report any bugs you find in
-the [Issues](https://github.com/anilbeesetti/nextplayer/issues) section.**
+---
 
-[<img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get it on Google Play" height="80"/>](https://play.google.com/store/apps/details?id=dev.anilbeesetti.nextplayer)
-[<img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" height="80">](https://apt.izzysoft.de/fdroid/index/apk/dev.anilbeesetti.nextplayer)
-[<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/dev.anilbeesetti.nextplayer/)
+## این برنامه بر چه پایه‌ای ساخته شده؟
 
-> For Github releases, you can verify the app with the SHA-256 fingerprint certificate: `D3:7C:AB:F3:67:6C:F5:82:24:FB:24:2C:8D:D2:09:12:9D:05:88:03:79:29:5F:AA:A6:D0:FB:60:7B:EC:13:1B`
+### ۱. پخش‌کننده: Next Player
+برای پخش ویدیو از پخش‌کنندهٔ متن‌باز **[Next Player](https://github.com/anilbeesetti/nextplayer)** (نوشتهٔ Anil Kumar Beesetti، مجوز GPL-3.0) به‌عنوان پایه استفاده شده است. Next Player یک پخش‌کنندهٔ بومی اندروید با Kotlin و Media3/ExoPlayer است و از فرمت‌های رایج مثل **mp4** و **mkv** (و webm، ts، flac و ...) با پشتیبانی ffmpeg پشتیبانی می‌کند. تمام امکانات اصلی آن حفظ شده و قابلیت زیرنویس زنده به آن اضافه شده است. توضیحات اصلی Next Player در [docs/NEXT_PLAYER_README.md](docs/NEXT_PLAYER_README.md) آمده است.
 
-## Screenshots
+### ۲. مدل‌ها و معماری تلگرام
+- **تشخیص گفتار:** [TinyASR](https://github.com/dkaraush/tinyasr) با مدل `en-fa` (معماری Zipformer2، حدود ۶۰ میلیون پارامتر). این همان موتور سبکی است که تلگرام برای تبدیل گفتار به متن روی دستگاه استفاده می‌کند.
+- **تشخیص زبان:** حذف شده است. صدای ویدیوها همیشه انگلیسی است، پس زبان مبدأ ثابت `en` است و TinyLID دیگر نه دانلود، نه بارگذاری و نه اجرا می‌شود (جزئیات در [docs/LIVE_CAPTIONS_LATENCY.md](docs/LIVE_CAPTIONS_LATENCY.md)).
+- **معماری:** طراحی سیستم زیرنویس (تقسیم صدا به بخش‌ها با هم‌پوشانی، حذف کلمات تکراری در مرزها، اولویت دادن به موقعیت فعلی پخش، مدیریت session و thread، و اتصال زیرنویس به پخش‌کننده از طریق یک Host/Controller) از معماری زیرنویس تلگرام اندروید (`StoryCaptions`، `DictationAsr`، `DictationLid`، `CaptionsController`، `CaptionsView`) الگو گرفته است.
+- **نکته:** از تلگرام فقط به‌عنوان مرجع معماری و الگوریتم استفاده شده و **هیچ کدی از تلگرام کپی نشده است**؛ پیاده‌سازی کاملاً مستقل نوشته شده.
 
-### Phone
+### ۳. ترجمه
+- **[Marian en-fa](https://huggingface.co/omid1989ahmadi/marian-en-fa)** (MarianMT، نسخهٔ ONNX int8) روی ONNX Runtime، مخصوص ترجمهٔ انگلیسی به فارسی.
 
-<div style="width:100%; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+---
 
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width=19% alt="Home folders">](fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width=19% alt="Demo folder videos">](fastlane/metadata/android/en-US/images/phoneScreenshots/2.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width=19% alt="Quick settings">](fastlane/metadata/android/en-US/images/phoneScreenshots/3.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width=19% alt="Grid view">](fastlane/metadata/android/en-US/images/phoneScreenshots/4.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width=19% alt="Search results">](fastlane/metadata/android/en-US/images/phoneScreenshots/6.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7.png" width=19% alt="Add network connection">](fastlane/metadata/android/en-US/images/phoneScreenshots/7.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/8.png" width=19% alt="Appearance settings">](fastlane/metadata/android/en-US/images/phoneScreenshots/8.png)
-</div>
+## امکانات
 
-### Player UI
+- زیرنویس زندهٔ گفتار انگلیسی هنگام پخش ویدیو
+- ترجمهٔ زندهٔ انگلیسی به فارسی در سطح جمله (نه کلمه‌به‌کلمه)
+- ترجمهٔ پیش‌نویس (speculative) جملهٔ در حال گفتن و بستن زودتر جمله‌ها برای تأخیر کمتر
+- **فقط زیرنویس فارسی:** متن انگلیسی هیچ‌وقت روی صفحه نمایش داده نمی‌شود؛ تا آماده شدن ترجمهٔ فارسی (پیش‌نویس یا نهایی) چیزی نشان داده نمی‌شود یا خط فارسی قبلی می‌ماند
+- پشتیبانی کامل راست‌به‌چپ (RTL) برای فارسی، با نمایش درست اعداد، علائم و کلمات لاتین
+- تنظیم اندازهٔ متن، رنگ، پس‌زمینهٔ نیمه‌شفاف و جای زیرنویس؛ زیرنویس از محدودهٔ ویدیو بیرون نمی‌زند
+- هماهنگ با pause، resume، seek و تغییر سرعت پخش (بر اساس زمان خود ویدیو، نه ساعت سیستم)
+- دانلود مدل‌ها فقط یک بار و با اجازهٔ کاربر، با نمایش حجم و بررسی سلامت فایل (SHA-256)
+- مصرف کنترل‌شدهٔ CPU و RAM؛ بدون نیاز به GPU
+- رابط کاربری به فارسی و انگلیسی
 
-<div style="width:100%; display:flex; justify-content:space-between;">
+## مدل‌ها (دانلود در اولین استفاده)
 
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width=49% alt="Phone player controls">](fastlane/metadata/android/en-US/images/phoneScreenshots/5.png)
-[<img src="fastlane/metadata/android/en-US/images/tvScreenshots/3.png" width=49% alt="TV player controls">](fastlane/metadata/android/en-US/images/tvScreenshots/3.png)
-</div>
+| مدل | کاربرد | حجم تقریبی |
+|---|---|---|
+| TinyASR en-fa | تبدیل گفتار به متن | 28.7 MiB (فشرده) |
+| Silero VAD | تشخیص صدای گفتار (داخل TinyASR) | حدود 2.3 MB |
+| Marian en-fa INT8 | ترجمهٔ انگلیسی به فارسی | حدود 117 MB |
 
-### Android TV
+مدل‌ها داخل APK قرار نگرفته‌اند.
 
-<div style="width:100%; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+## معماری
 
-[<img src="fastlane/metadata/android/en-US/images/tvScreenshots/1.png" width=49% alt="TV home folders">](fastlane/metadata/android/en-US/images/tvScreenshots/1.png)
-[<img src="fastlane/metadata/android/en-US/images/tvScreenshots/2.png" width=49% alt="TV demo folder videos">](fastlane/metadata/android/en-US/images/tvScreenshots/2.png)
-[<img src="fastlane/metadata/android/en-US/images/tvScreenshots/4.png" width=49% alt="TV appearance settings">](fastlane/metadata/android/en-US/images/tvScreenshots/4.png)
-</div>
+```
+Video Player (Media3/ExoPlayer)
+  → Audio Tap (PCM از خود decoder)
+  → Resampler → PCM 16kHz Mono → Ring Buffer
+  → TinyASR (English only، VAD + Streaming)
+  → Sentence Stabilizer ─► draft + ترجمهٔ پیش‌نویس (speculative)
+  → SentenceTranslator (Marian EN-FA روی ONNX Runtime؛ اختیاری: NNAPI یا CTranslate2) → Persian
+  → Subtitle Manager → Timestamp Sync → Live Subtitle Overlay
+```
 
-## Player intent API
+جزئیات کامل فنی، فایل‌های تغییرکرده، نتایج تست و کارهای باقی‌مانده در **[docs/LIVE_CAPTIONS.md](docs/LIVE_CAPTIONS.md)** آمده است.
 
-Next Player supports MX Player-compatible VIEW intents, with additional playback
-speed and direct background-play options. See the [Player intent API reference](PLAYER_API.md)
-for integration examples, supported extras, URI permissions, playback results,
-and compatibility details.
+## ساخت (Build)
 
-## Supported formats
+APK به‌صورت خودکار با **GitHub Actions** ساخته می‌شود (تب Actions ← آخرین اجرا ← Artifacts).
 
-- **Video**: H.263, H.264 AVC (Baseline Profile; Main Profile on Android 6+), H.265 HEVC, MPEG-4 SP, VP8, VP9, AV1
-    - Support depends on Android device
-- **Audio**: Vorbis, Opus, FLAC, ALAC, PCM/WAVE (μ-law, A-law), MP1, MP2, MP3, AMR (NB, WB), AAC (LC, ELD, HE; xHE on Android 9+), AC-3, E-AC-3, DTS,
-  DTS-HD, TrueHD
-    - Support provided by ExoPlayer FFmpeg extension
-- **Subtitles**: SRT, SSA, ASS, TTML, VTT, DVB
-    - SSA/ASS has limited styling support see [this issue](https://github.com/google/ExoPlayer/issues/8435)
+ساخت دستی روی کامپیوتر x86_64:
 
-## Features
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+core/livecaptions/native/build-rust-libs.sh
+./gradlew assembleDebug
+```
 
-- Native Android app with simple and easy-to-use interface
-- Completely free and open source and without any ads or excessive permissions
-- Software decoders for h264 and hevc
-- Audio/Subtitle track selection
-- Vertical swipe to change brightness (left) / volume (right)
-- Horizontal swipe to seek through video
-- [Material 3 (You)](https://m3.material.io/) support
-- Media picker with tree, folder and file view modes
-- Play videos from url
-- Play videos from storage access framework (Android Document picker)
-- Control playback speed
-- External Subtitle support
-- Zoom gesture
-- Picture-in-picture mode
-- Background playback
-- Android TV version
-- Search Functionality
-- Subtitle delay
-- Network storage support (SMB/FTP/SFTP/WebDAV)
+نیازمندی‌ها: JDK 17، Android SDK و NDK، Rust.
 
-## Planned Features
+## وضعیت پروژه
 
-- External Audio support
-- Online subtitles download
+هستهٔ زیرنویس و ترجمه با مدل‌های واقعی تست شده است. تست و بنچمارک روی گوشی واقعی هنوز در جریان است؛ این پروژه در حال توسعه است و ممکن است خطا داشته باشد.
 
-## Contributing
+## مجوز — استفاده برای همه آزاد است
 
-Contributions are welcome!
+این برنامه تحت مجوز **[GNU GPL v3.0](LICENSE)** منتشر شده و **استفاده از آن برای همه آزاد و رایگان است.** هر کسی می‌تواند آن را اجرا کند، کدش را بخواند، تغییر دهد و منتشر کند، به این شرط که نسخه‌های تغییریافته هم با همین مجوز GPL-3.0 و همراه با کد منبع منتشر شوند.
 
-### Developer documentation
+| بخش | مجوز |
+|---|---|
+| Next Player | GPL-3.0 |
+| TinyASR و مدل‌هایش | GPL-3.0-or-later |
+| Silero VAD | MIT |
+| ONNX Runtime | MIT |
+| Marian en-fa | MIT (داده‌های آموزشی OpenSubtitles شرایط خود را دارند) |
 
-- [Runtime decoder switching](feature/player/DECODER_SWITCHING.md)
+## قدردانی
 
-### Translating
-
-You can help translate Next Player on [Hosted Weblate](https://hosted.weblate.org/engage/next-player/).
-
-[![Translate status](https://hosted.weblate.org/widgets/next-player/-/multi-auto.svg)](https://hosted.weblate.org/engage/next-player/)
-
-## Credits
-
-### Open Source Projects
-
-- [Findroid](https://github.com/jarnedemeulemeester/findroid)
-- [Just (Video) Player](https://github.com/moneytoo/Player)
-- [LibreTube](https://github.com/libre-tube/LibreTube)
-- [ReadYou](https://github.com/Ashinch/ReadYou)
-- [Seal](https://github.com/JunkFood02/Seal)
-- ...
-
-### Special Thanks
-
-[<img src="https://hosted.weblate.org/widgets/next-player/-/287x66-white.png"  width="200"/>](https://hosted.weblate.org/engage/next-player/)
-
-Thanks to **Weblate** for providing free hosting for the project.
-
-## License
-
-Next Player is licensed under the GNU General Public License v3.0. See the [LICENSE](LICENSE) file for more information.
+- [Anil Kumar Beesetti](https://github.com/anilbeesetti) برای Next Player
+- [dkaraush](https://github.com/dkaraush) برای TinyASR (و TinyLID که در نسخه‌های قبلی استفاده می‌شد)
+- تیم تلگرام برای معماری الهام‌بخش زیرنویس
+- [omid1989ahmadi](https://huggingface.co/omid1989ahmadi) برای مدل Marian en-fa

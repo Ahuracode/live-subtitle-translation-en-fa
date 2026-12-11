@@ -38,6 +38,7 @@ internal fun BoxScope.OverlayShowView(
     hdrEnabled: Boolean = false,
     hdrSwitchInProgress: Boolean = false,
     onHdrEnabledChange: ((Boolean) -> Unit)? = null,
+    liveCaptions: LiveCaptionsToggleState? = null,
 ) {
     Box(
         modifier = Modifier
@@ -72,6 +73,7 @@ internal fun BoxScope.OverlayShowView(
         onSelectSubtitleClick = onSelectSubtitleClick,
         onEvent = onSubtitleOptionEvent,
         onDismiss = onDismiss,
+        liveCaptions = liveCaptions,
     )
 
     PlaybackSpeedSelectorView(

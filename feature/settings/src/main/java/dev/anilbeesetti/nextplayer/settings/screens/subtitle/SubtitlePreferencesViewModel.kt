@@ -1,11 +1,15 @@
 package dev.anilbeesetti.nextplayer.settings.screens.subtitle
 
+import android.net.Uri
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.model.Font
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.base.MviViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +21,7 @@ import org.koin.core.annotation.KoinViewModel
 @KoinViewModel
 class SubtitlePreferencesViewModel(
     private val preferencesRepository: PreferencesRepository,
+    private val liveCaptionsController: LiveCaptionsController,
     @InjectedParam internal var output: Output,
 ) : MviViewModel<SubtitlePreferencesUiState, SubtitlePreferencesUiEvent>() {
 
@@ -25,13 +30,16 @@ class SubtitlePreferencesViewModel(
     private val stateInternal = MutableStateFlow(
         value = SubtitlePreferencesUiState(
             preferences = preferencesRepository.playerPreferences.value,
+            isCTranslate2Available = liveCaptionsController.isCTranslate2Available,
         ),
     )
     override val state: StateFlow<SubtitlePreferencesUiState> = stateInternal.asStateFlow()
 
     init {
+        refreshLiveCaptionsModels()
         viewModelScope.launch {
             preferencesRepository.playerPreferences.collect { preferences ->
+                liveCaptionsController.setModelMirror(preferences.liveCaptionsModelMirror)
                 stateInternal.update { currentState ->
                     currentState.copy(preferences = preferences)
                 }
@@ -69,6 +77,95 @@ class SubtitlePreferencesViewModel(
                 toggleUseSystemCaptionStyle()
 
             is SubtitlePreferencesUiEvent.ResetSubtitlePosition -> resetSubtitlePosition()
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptions -> updatePreferences {
+                it.copy(liveCaptionsEnabled = !it.liveCaptionsEnabled)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextSize -> updatePreferences {
+                it.copy(liveCaptionsTextSize = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTextColor -> updatePreferences {
+                it.copy(liveCaptionsTextColor = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsBackground -> updatePreferences {
+                it.copy(liveCaptionsBackground = !it.liveCaptionsBackground)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsOffset -> updatePreferences {
+                it.copy(liveCaptionsOffsetY = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels -> viewModelScope.launch(
+                Dispatchers.IO,
+            ) {
+                liveCaptionsController.deleteModels()
+                refreshLiveCaptionsModels()
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsModelMirror -> updatePreferences {
+                it.copy(liveCaptionsModelMirror = action.value.trim())
+            }
+
+            is SubtitlePreferencesUiEvent.ImportLiveCaptionsModels -> importModels(action.treeUri)
+
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsSpeculativeTranslation ->
+                updatePreferences {
+                    it.copy(
+                        liveCaptionsSpeculativeTranslation = !it.liveCaptionsSpeculativeTranslation,
+                    )
+                }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTranslator -> updatePreferences {
+                it.copy(liveCaptionsTranslator = action.value)
+            }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsCt2ModelDir -> updatePreferences {
+                it.copy(liveCaptionsCt2ModelDir = action.value.trim())
+            }
+        }
+    }
+
+    private fun importModels(treeUri: Uri) {
+        stateInternal.update { it.copy(liveCaptionsImport = LiveCaptionsImportState.Running) }
+        viewModelScope.launch {
+            val state = runCatching { liveCaptionsController.importModels(treeUri) }.fold(
+                onSuccess = {
+                    LiveCaptionsImportState.Done(
+                        imported = it.imported.size,
+                        failed = it.failed,
+                        stillMissing = it.stillMissing,
+                    )
+                },
+                onFailure = {
+                    LiveCaptionsImportState.Done(
+                        0,
+                        listOf(it.message.orEmpty()),
+                        -1,
+                    )
+                },
+            )
+            stateInternal.update { it.copy(liveCaptionsImport = state) }
+            refreshLiveCaptionsModels()
+        }
+    }
+
+    private fun updatePreferences(transform: (PlayerPreferences) -> PlayerPreferences) {
+        viewModelScope.launch { preferencesRepository.updatePlayerPreferences(transform) }
+    }
+
+    private fun refreshLiveCaptionsModels() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val missing = liveCaptionsController.missingDownloadBytes()
+            val total = liveCaptionsController.totalDownloadBytes
+            stateInternal.update {
+                it.copy(
+                    liveCaptionsMissingBytes = missing,
+                    liveCaptionsTotalBytes = total,
+                )
+            }
         }
     }
 
@@ -145,12 +242,29 @@ class SubtitlePreferencesViewModel(
 data class SubtitlePreferencesUiState(
     val showDialog: SubtitlePreferenceDialog? = null,
     val preferences: PlayerPreferences = PlayerPreferences(),
+    val liveCaptionsMissingBytes: Long = 0,
+    val liveCaptionsTotalBytes: Long = 0,
+    val liveCaptionsImport: LiveCaptionsImportState? = null,
+    /** Whether this build carries the optional CTranslate2 translator. */
+    val isCTranslate2Available: Boolean = false,
 )
+
+sealed interface LiveCaptionsImportState {
+    data object Running : LiveCaptionsImportState
+
+    /** [stillMissing]: models still not installed afterwards (-1: the folder could not be read). */
+    data class Done(val imported: Int, val failed: List<String>, val stillMissing: Int) :
+        LiveCaptionsImportState
+}
 
 sealed interface SubtitlePreferenceDialog {
     data object SubtitleLanguageDialog : SubtitlePreferenceDialog
     data object SubtitleFontDialog : SubtitlePreferenceDialog
     data object SubtitleEncodingDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsColorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsMirrorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsTranslatorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsCt2DirDialog : SubtitlePreferenceDialog
 }
 
 sealed interface SubtitlePreferencesUiEvent {
@@ -166,4 +280,16 @@ sealed interface SubtitlePreferencesUiEvent {
     data class UpdateSubtitleEncoding(val value: String) : SubtitlePreferencesUiEvent
     data object ToggleUseSystemCaptionStyle : SubtitlePreferencesUiEvent
     data object ResetSubtitlePosition : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptions : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsTextSize(val value: Int) : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsTextColor(val value: Int) : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsBackground : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsOffset(val value: Float) : SubtitlePreferencesUiEvent
+    data object DeleteLiveCaptionsModels : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsModelMirror(val value: String) : SubtitlePreferencesUiEvent
+    data class ImportLiveCaptionsModels(val treeUri: Uri) : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsSpeculativeTranslation : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsTranslator(val value: LiveCaptionsTranslator) :
+        SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsCt2ModelDir(val value: String) : SubtitlePreferencesUiEvent
 }

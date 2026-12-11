@@ -83,6 +83,7 @@ import dev.anilbeesetti.nextplayer.navigation.networkNavGraph
 import dev.anilbeesetti.nextplayer.navigation.openPlaylist
 import dev.anilbeesetti.nextplayer.navigation.playlistNavGraph
 import dev.anilbeesetti.nextplayer.navigation.rememberTopLevelNavState
+import dev.anilbeesetti.nextplayer.logs.SystemLogsActivity
 import dev.anilbeesetti.nextplayer.navigation.settingsNavGraph
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -191,7 +192,14 @@ class MainActivity : FragmentActivity() {
                             context = this@MainActivity,
                             backStack = moreStack,
                         )
-                        settingsNavGraph(backStack = navState.currentStack)
+                        settingsNavGraph(
+                            backStack = navState.currentStack,
+                            onOpenSystemLogs = {
+                                startActivity(
+                                    Intent(this@MainActivity, SystemLogsActivity::class.java),
+                                )
+                            },
+                        )
                     }
 
                     val topLevelFabStates =
