@@ -62,8 +62,11 @@ jobs:
         # debug key: the APK installs, but it is not a Play Store signing identity.
         run: ./gradlew assembleRelease -PreleaseSigning=debug --stacktrace
 
+      # must pass: a failing test blocks the upload and the release
       - name: Live captions unit tests
-        run: ./gradlew :core:livecaptions:testDebugUnitTest
+        run: >-
+          ./gradlew :core:livecaptions:testDebugUnitTest
+          :feature:player:testDebugUnitTest --tests '*LiveCaptionsOverlayTest*'
 
       - name: Verify APK is arm64-only, self-contained and model-free
         shell: bash
@@ -111,19 +114,6 @@ jobs:
           name: live-captions-apk-arm64-v8a
           path: app/build/outputs/apk/release/*.apk
 
-      - name: Publish GitHub Release (on tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: ${{ github.ref_name }}
-          generate_release_notes: true
-          files: app/build/outputs/apk/release/*.apk
-          body: |
-            زیرنویس زنده‌ی انگلیسی به فارسی (Live subtitle translation, English to Persian).
-            فقط arm64-v8a؛ APK یونیورسال ساخته نمی‌شود. نسخه‌ی release با R8 و حذف منابع بلااستفاده.
-            مدل‌های ASR و ترجمه داخل APK نیستند و در اولین استفاده دانلود می‌شوند.
-            امضا: کلید debug (نصب‌شدنی، ولی نه برای انتشار در Play).
-
       - name: Upload build reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -131,15 +121,40 @@ jobs:
           name: build-reports
           path: '**/build/reports'
 
+  release:
+    # Releases come only from v* tags, and only when the APK build (with its native library
+    # check and unit tests) and the real-model tests passed.
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build, host-model-tests ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: live-captions-apk-arm64-v8a
+          path: apks
+
+      - name: Publish GitHub Release (on tag v*)
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: apks/*.apk
+          body: |
+            زیرنویس زنده‌ی انگلیسی به فارسی (Live subtitle translation, English to Persian).
+            فقط arm64-v8a؛ APK یونیورسال ساخته نمی‌شود. نسخه‌ی release با R8 و حذف منابع بلااستفاده.
+            مدل‌های ASR و ترجمه داخل APK نیستند و در اولین استفاده دانلود می‌شوند.
+            امضا: کلید debug (نصب‌شدنی، ولی نه برای انتشار در Play).
+
   host-model-tests:
     # Runs the live captions tests against the real models on the host JVM: tokenizer and
     # Marian translation against the Python reference, model hashes, and (when audio fixtures
-    # are configured) the full recognition pipeline. Informational: it downloads ~160 MB of
-    # models from GitHub/Hugging Face, so a network hiccup must not fail the APK build.
+    # are configured) the full recognition pipeline: real audio -> tinyasr -> Marian -> Persian
+    # on screen (jfk.wav is always fetched for it). Required for a release.
     name: Real-model host tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    continue-on-error: true
     env:
       MODELS_DIR: ${{ github.workspace }}/.livecaptions/models
       FIXTURES_DIR: ${{ github.workspace }}/.livecaptions/audio
@@ -193,8 +208,12 @@ jobs:
           cp "$RUNNER_TEMP"/jni-build/liblivecaptions_*.so "$HOST_LIBS/"
           ls -la "$HOST_LIBS"
 
-      - name: Download test audio fixtures (optional)
+      - name: Download test audio fixtures
         run: |
+          mkdir -p "$FIXTURES_DIR"
+          # public test clip (11 s of English), always: the audio -> Persian test needs it
+          curl -fL --retry 3 -o "$FIXTURES_DIR/jfk.wav" \
+            https://github.com/ggml-org/whisper.cpp/raw/v1.7.6/samples/jfk.wav
           if [ -z "$FIXTURES_URL" ]; then
             echo "::notice::LIVECAPTIONS_FIXTURES_URL is not set: audio-dependent tests are skipped"
             exit 0
@@ -236,8 +255,7 @@ jobs:
       - name: Run host tests with the real models
         run: |
           set -o pipefail
-          audio=()
-          [ -n "$FIXTURES_URL" ] && audio=(AUDIO_DIR="$FIXTURES_DIR")
+          audio=(AUDIO_DIR="$FIXTURES_DIR")
           env KOTLINC="$RUNNER_TEMP/kotlinc/bin/kotlinc" OUT_DIR="$RUNNER_TEMP/host-tests" \
             NATIVE_DIR="$HOST_LIBS" "${audio[@]}" \
             bash core/livecaptions/tools/run-host-tests.sh 2>&1 | tee "$RUNNER_TEMP/host-tests.log"

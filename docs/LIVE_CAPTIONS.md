@@ -124,13 +124,12 @@ LiveCaptionsOverlay (Compose، داخل محدودهٔ تصویر ویدیو، R
 | فایل | نقش |
 |---|---|
 | `core/livecaptions/build.gradle.kts` | ماژول Android library؛ CMake فقط وقتی فعال است که کتابخانه‌های Rust ساخته شده باشند |
-| `native/build-rust-libs.sh` | دریافت tinyasr و tinylid در commit مشخص و build برای `arm64-v8a` و `x86_64` |
-| `src/main/cpp/CMakeLists.txt`, `jni_util.h`, `tinyasr_jni.cpp`, `tinylid_jni.cpp` | پل JNI به `tinyasr.h` و `tinylid.h`؛ دو shared library جدا (`livecaptions_asr`، `livecaptions_lid`) چون هر staticlib Rust runtime خودش را دارد |
+| `native/build-rust-libs.sh` | دریافت tinyasr در commit مشخص و build برای `arm64-v8a` (و `host` برای تست‌های میزبان) |
+| `src/main/cpp/CMakeLists.txt`, `jni_util.h`, `tinyasr_jni.cpp` | پل JNI به `tinyasr.h` (`livecaptions_asr`)؛ پل اختیاری CTranslate2 (`livecaptions_ct2`) |
 | `audio/LiveCaptionsAudioTap.kt` | AudioProcessor مدیا۳ (pass-through) |
 | `audio/StreamingResampler.kt` | resampler با فیلتر windowed-sinc (Blackman) و جدول polyphase، محاسبهٔ دقیق موقعیت با عدد صحیح |
 | `audio/PcmConverter.kt`, `audio/PcmRingBuffer.kt`, `audio/CaptionsAudioSink.kt` | downmix، circular buffer، قرارداد sink |
 | `asr/TinyAsrNative.kt`, `asr/TinyAsrEngine.kt`, `asr/AsrEvent.kt` | wrapper Kotlin و parser رویدادهای JSON |
-| `lid/TinyLidNative.kt`, `lid/TinyLidEngine.kt`, `lid/LanguageGate.kt` | TinyLID و تصمیم پایدار زبان |
 | `text/SentenceStabilizer.kt`, `text/WordDeduplicator.kt`, `text/PersianText.kt`, `text/CaptionText.kt` | تثبیت جمله، حذف کلمهٔ تکراری، آماده‌سازی متن فارسی |
 | `translate/MarianTokenizer.kt`, `translate/MarianTranslator.kt` | tokenizer (BPE تبدیل‌شده از SentencePiece) و decoder greedy/beam با KV cache |
 | `download/ModelCatalog.kt`, `download/ModelManager.kt` | فهرست مدل‌ها با URL ثابت، اندازه و SHA-256؛ دانلود با resume، بررسی hash، از حالت gzip خارج کردن |
@@ -145,13 +144,12 @@ LiveCaptionsOverlay (Compose، داخل محدودهٔ تصویر ویدیو، R
 |---|---|
 | `settings.gradle.kts` | `include(":core:livecaptions")` |
 | `gradle/libs.versions.toml` | `onnxruntime = "1.32.0"`، `onnxruntime-android`، `onnxruntime-jvm` |
-| `core/model/.../PlayerPreferences.kt` | `liveCaptionsEnabled`, `liveCaptionsDisplayMode`, `liveCaptionsTextSize`, `liveCaptionsTextColor`, `liveCaptionsBackground`, `liveCaptionsOffsetY` |
-| `core/model/.../LiveCaptionsDisplayMode.kt` (جدید) | `ORIGINAL`, `PERSIAN`, `DUAL` |
+| `core/model/.../PlayerPreferences.kt` | `liveCaptionsEnabled`, `liveCaptionsTextSize`, `liveCaptionsTextColor`, `liveCaptionsBackground`, `liveCaptionsOffsetY` |
 | `feature/player/.../service/PlayerService.kt` | override `buildAudioSink` با tap، دنبال کردن preference، `onMediaItemChanged`، `release` |
 | `feature/player/.../PlayerActivity.kt`, `MediaPlayerScreen.kt`, `PlayerContentFrame.kt` | رساندن controller و style به overlay؛ overlay با همان `videoModifier` سطح ویدیو، پس از تصویر بیرون نمی‌زند (در PiP پنهان است) |
 | `feature/player/.../ui/LiveCaptionsOverlay.kt` (جدید) | overlay، نوار وضعیت، دیالوگ دانلود مدل با نمایش حجم |
 | `feature/player/.../ui/SubtitleSelectorView.kt`, `OverlayShowView.kt`, `MediaPlayerControls.kt` | کلید روشن/خاموش و انتخاب حالت نمایش داخل پنل زیرنویس پخش‌کننده |
-| `feature/player/.../PlayerViewModel.kt` | اکشن‌های `SetLiveCaptionsEnabled` و `SetLiveCaptionsDisplayMode` |
+| `feature/player/.../PlayerViewModel.kt` | اکشن `SetLiveCaptionsEnabled` |
 | `feature/player/.../PlayerModule.kt`, `feature/settings/.../SettingsModule.kt` | include کردن `LiveCaptionsModule` |
 | `feature/settings/.../SubtitlePreferencesScreen.kt`, `SubtitlePreferencesViewModel.kt` | بخش «زیرنویس زنده»: روشن/خاموش، زبان نمایش، اندازه، رنگ، پس‌زمینه، جایگاه، حذف مدل‌ها |
 | `core/ui/src/main/res/values/strings.xml`, `values-fa/strings.xml` | رشته‌های انگلیسی و فارسی |
@@ -201,10 +199,10 @@ GPL-2.0-only با GPL-3.0 سازگار نیست، این رویکرد clean-room
 
 ```bash
 # 1) Rust و targetها
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 
-# 2) ساخت staticlibهای tinyasr و tinylid (به core/livecaptions/native/out/ می‌روند؛ در git نیستند)
-core/livecaptions/native/build-rust-libs.sh            # arm64-v8a و x86_64
+# 2) ساخت staticlib tinyasr (به core/livecaptions/native/out/ می‌رود؛ در git نیست)
+core/livecaptions/native/build-rust-libs.sh arm64-v8a
 
 # 3) build معمولی پروژه؛ اگر کتابخانه‌های native/out نباشند build با پیام روشن متوقف می‌شود
 ./gradlew assembleDebug
@@ -214,8 +212,8 @@ core/livecaptions/native/build-rust-libs.sh            # arm64-v8a و x86_64
 ./gradlew assembleDebug -Plivecaptions.native=false
 ```
 
-- کتابخانه‌های native فقط برای `arm64-v8a` و `x86_64` ساخته می‌شوند (TinyASR فقط ARM64 و x86_64
-  را پشتیبانی می‌کند). APKهای `armeabi-v7a` و `x86` بدون این قابلیت هستند.
+- کتابخانهٔ native و APK فقط برای `arm64-v8a` ساخته می‌شوند؛ APK یونیورسال یا ABI دیگری منتشر نمی‌شود
+  و CI وجود `lib/arm64-v8a/liblivecaptions_asr.so` را در APK بررسی می‌کند.
 - `.so`ها با `-Wl,-z,max-page-size=16384` لینک می‌شوند (سازگار با صفحهٔ 16KB).
 - مدل‌ها داخل APK نیستند؛ در `noBackupFilesDir/livecaptions-models/v1/` ذخیره می‌شوند.
 
@@ -312,3 +310,18 @@ Android NDK و aapt2 فقط برای میزبان x86_64 منتشر می‌شو�
 9. **صفحهٔ مجوزها:** افزودن TinyASR، TinyLID، Silero VAD، Marian و ONNX Runtime به صفحهٔ About/Licenses.
 10. **کارهای اختیاری:** فونت فارسی اختصاصی (مثلاً Vazirmatn، OFL)، نمایش وضعیت ترجمه، و دکمهٔ
     retry در خطای دانلود (فعلاً با خاموش/روشن کردن).
+
+## عیب‌یابی زیرنویس زنده (Diagnostics)
+
+- **وضعیت مترجم جدا از وضعیت ASR:** روی پخش‌کننده، «در حال بارگذاری مدل ترجمه»، «بارگذاری مدل ترجمه
+  ناموفق بود» و «ترجمه با خطا روبه‌رو است» جدا از وضعیت تشخیص گفتار نمایش داده می‌شوند. اگر NNAPI در
+  اجرا خطا بدهد، مترجم خودکار به CPU برمی‌گردد (`CpuFallbackTranslator`).
+- **لاگ:** رویدادهای زیرنویس زنده با شناسهٔ ثابت مرحله (`AUDIO_CAPTURE_STARTED`، `ASR_FINAL`،
+  `TRANSLATION_QUEUED`، `TRANSLATION_DROPPED`، `NATIVE_LIBRARY_MISSING`، `METRICS` و …) با برچسب
+  `LiveCaptions/<STAGE>` به logcat و به صفحهٔ **تنظیمات › لاگ سیستم** (`AppLog`) می‌روند و با خروجی
+  .txt و گزارش کرش همان صفحه ذخیره می‌شوند. سیستم لاگ جداگانه‌ای وجود ندارد.
+- **گزارش‌گیری مفصل** (تنظیمات › زیرنویس، پیش‌فرض خاموش): هر ترجمهٔ پیش‌نویس، دلیل پنهان ماندن
+  زیرنویس و خود متن را هم ثبت می‌کند؛ در حالت خاموش فقط طول متن ثبت می‌شود.
+- **معیارهای ترجمه** هر ۳۰ ثانیه و هنگام توقف (`METRICS`): زمان انتظار صف، زمان اجرای ترجمه، تعداد
+  حذف‌شده/کهنه، و نرخ موفقیت ترجمهٔ پیش‌نویس و نهایی.
+- **نمایش متن انگلیسی (اشکال‌زدایی)**: پیش‌فرض خاموش؛ برای آزمودن ASR جدا از ترجمه.

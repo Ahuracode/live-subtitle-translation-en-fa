@@ -1,9 +1,10 @@
 name: Publish Android App
 
+# Upstream Next Player release flow (builds without the live captions native libraries).
+# Releases of this fork come only from live-captions-apk.yaml (v* tags); this one runs only
+# when started by hand.
 on:
-  push:
-    branches:
-      - 'release/v*.*.*'
+  workflow_dispatch:
 
 jobs:
   publish:
