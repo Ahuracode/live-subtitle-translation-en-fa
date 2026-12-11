@@ -12,13 +12,10 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep line numbers so crash reports captured by the in-app log screen point at real
+# source lines instead of "Unknown Source".
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
 -dontwarn org.xmlpull.v1.**
 -dontnote org.xmlpull.v1.**
