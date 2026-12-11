@@ -93,7 +93,8 @@ object SystemLogsReader {
     }
 
     private fun crashReports(context: Context): List<CrashReport> {
-        return AppLog.crashReports(context)
+        val files = AppLog.crashReports(context)
+        return files
             .take(MAX_CRASH_FILES)
             .mapNotNull { file ->
                 runCatching {

@@ -288,9 +288,17 @@ private fun SystemLogsScreen(onBack: () -> Unit) {
                             val text = reportText ?: return@IconButton
                             scope.launch {
                                 val uri = withContext(Dispatchers.IO) {
-                                    writeCacheFile(context, text)
+                                    writeCacheFile(
+                                        context,
+                                        text,
+                                    )
                                 }
-                                if (uri != null) shareLogs(context, uri)
+                                if (uri != null) {
+                                    shareLogs(
+                                        context,
+                                        uri,
+                                    )
+                                }
                             }
                         },
                     ) {
