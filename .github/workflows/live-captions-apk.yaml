@@ -129,7 +129,10 @@ jobs:
 
           # Release builds must carry the livesub certificate.
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
-          signer="$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          echo "apksigner: $apksigner"
+          certs="$("$apksigner" verify -v --print-certs "$apk")"
+          printf '%s\n' "$certs" | grep -iE 'verified|signer|digest' || true
+          signer="$(printf '%s\n' "$certs" | grep -i 'certificate SHA-256 digest:' | head -n 1 | sed 's/.*digest: *//' | tr -d '[:space:]:' | tr 'A-F' 'a-f' || true)"
           echo "Signer SHA-256: $signer"
           livesub=9c0fb407f7ee7b2e1e5cd884a304b53cf08c47617a5ff6842a52b4d20c8e82d4
           if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "$signer" != "$livesub" ]; then
