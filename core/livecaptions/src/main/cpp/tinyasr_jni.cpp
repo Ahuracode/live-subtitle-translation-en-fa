@@ -6,6 +6,9 @@
 #include "jni_util.h"
 #include "tinyasr.h"
 
+#include <memory>
+#include <vector>
+
 #if defined(__linux__) || defined(__ANDROID__)
 #include <sched.h>
 #endif
@@ -63,12 +66,38 @@ JNIEXPORT jobjectArray JNICALL JNI_FN(nativeLanguages)(JNIEnv *env, jclass, jlon
     return arr;
 }
 
-// Pins the calling thread to the fastest CPU cluster (by cpu_capacity), as tinyasr.h recommends
-// for Android, and returns how many cores that cluster has (0: unknown, nothing pinned).
+// Which cores the recognition thread may run on, from their cpu_capacity: the fastest cluster (as
+// tinyasr.h recommends for Android). When that cluster is a single core, as on most current 1+3+4
+// phones (one prime core), the next cluster is added: alone on its one core the recognizer got one
+// thread (about 1.5x slower, measured) and had to wait whenever the UI or the video renderer ran
+// there, while the 3 nearly as fast cores beside it stayed idle. Little cores are never included.
+// Returns how many cores were selected (0: capacities unknown, nothing selected).
+static int selectRecognitionCores(const int *cap, int n, bool *selected) {
+    int max = 0;
+    for (int i = 0; i < n; i++) {
+        selected[i] = false;
+        if (cap[i] > max) max = cap[i];
+    }
+    if (max <= 0) return 0;
+    int count = 0;
+    for (int i = 0; i < n; i++) {
+        if (cap[i] * 10 >= max * 9) { selected[i] = true; count++; }
+    }
+    if (count == 1) {
+        for (int i = 0; i < n; i++) {
+            if (!selected[i] && cap[i] * 10 >= max * 6) { selected[i] = true; count++; }
+        }
+    }
+    return count;
+}
+
+// Pins the calling thread to the cores selectRecognitionCores picks and returns how many there are
+// (0: unknown, nothing pinned).
 JNIEXPORT jint JNICALL JNI_FN(nativePinToBigCores)(JNIEnv *, jclass) {
 #if defined(__linux__) || defined(__ANDROID__)
     int cap[CPU_SETSIZE];
-    int n = 0, max = 0, big = 0;
+    bool selected[CPU_SETSIZE];
+    int n = 0;
     for (; n < CPU_SETSIZE; n++) {
         char path[96];
         snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
@@ -76,18 +105,33 @@ JNIEXPORT jint JNICALL JNI_FN(nativePinToBigCores)(JNIEnv *, jclass) {
         if (!f) break;
         if (fscanf(f, "%d", &cap[n]) != 1) cap[n] = 0;
         fclose(f);
-        if (cap[n] > max) max = cap[n];
     }
+    int big = selectRecognitionCores(cap, n, selected);
     cpu_set_t set;
     CPU_ZERO(&set);
     for (int i = 0; i < n; i++) {
-        if (max > 0 && cap[i] * 10 >= max * 9) { CPU_SET(i, &set); big++; }
+        if (selected[i]) CPU_SET(i, &set);
     }
     if (big > 0) sched_setaffinity(0, sizeof set, &set);
     return big;
 #else
     return 0;
 #endif
+}
+
+// For tests: the selection for the given capacities, as a boolean per core.
+JNIEXPORT jbooleanArray JNICALL JNI_FN(nativeSelectCores)(JNIEnv *env, jclass, jintArray capacities) {
+    jsize n = capacities ? env->GetArrayLength(capacities) : 0;
+    std::vector<int> cap(static_cast<size_t>(n) + 1);
+    if (n > 0) env->GetIntArrayRegion(capacities, 0, n, reinterpret_cast<jint *>(cap.data()));
+    std::unique_ptr<bool[]> selected(new bool[n + 1]);
+    selectRecognitionCores(cap.data(), n, selected.get());
+    jbooleanArray out = env->NewBooleanArray(n);
+    if (!out) return nullptr;
+    std::vector<jboolean> values(static_cast<size_t>(n) + 1);
+    for (jsize i = 0; i < n; i++) values[static_cast<size_t>(i)] = selected[i] ? JNI_TRUE : JNI_FALSE;
+    if (n > 0) env->SetBooleanArrayRegion(out, 0, n, values.data());
+    return out;
 }
 
 // langs: comma-separated codes or null (all of the model's). beam 0: default (4), 1: greedy.

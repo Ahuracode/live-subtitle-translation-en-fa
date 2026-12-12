@@ -194,14 +194,14 @@ class LiveCaptionsEngine(
             ::recognitionLoop,
             "LiveCaptions-ASR",
         ).apply {
-            priority = Thread.NORM_PRIORITY
+            priority = ASR_THREAD_PRIORITY
             start()
         }
         translationThread = Thread(
             ::translationLoop,
             "LiveCaptions-MT",
         ).apply {
-            priority = Thread.NORM_PRIORITY - 1
+            priority = TRANSLATION_THREAD_PRIORITY
             start()
         }
     }
@@ -315,11 +315,16 @@ class LiveCaptionsEngine(
         ).toLong()
         val chunkSamples = (chunkMs * TARGET_SAMPLE_RATE / 1000).toInt()
         val overlapSamples = config.overlapMs * TARGET_SAMPLE_RATE / 1000
+        val maxLagSamples = maxOf(
+            config.maxRecognitionLagMs,
+            config.overlapMs + 2 * chunkMs,
+        ).coerceAtMost(Long.MAX_VALUE / TARGET_SAMPLE_RATE) * TARGET_SAMPLE_RATE / 1000
         val buffer = FloatArray(chunkSamples)
         var readIndex = 0L
         var skipStartBacklog = true
         try {
             while (running) {
+                asrReadIndex = readIndex
                 logStageStats()
                 if (epoch.get() != workEpoch || ring.clearCount != workClear) {
                     // epoch first: see onStreamStart
@@ -339,6 +344,26 @@ class LiveCaptionsEngine(
                 skipStartBacklog = false
                 val e = workEpoch
                 val ended = endedEpoch.get() == e
+                val lagSamples = ring.writeIndex - readIndex
+                if (!ended && lagSamples > maxLagSamples) {
+                    // slower than real time: catch up instead of drifting ever later
+                    val skipTo = ring.writeIndex - overlapSamples
+                    stats.asrCatchUps.incrementAndGet()
+                    stats.asrSkippedSamples.addAndGet(skipTo - readIndex)
+                    logger.w(
+                        Stage.ASR,
+                        "recognizer ${lagSamples * 1000 / TARGET_SAMPLE_RATE}ms behind the " +
+                            "audio (slower than real time): skipping " +
+                            "${(skipTo - readIndex) * 1000 / TARGET_SAMPLE_RATE}ms to catch up",
+                    )
+                    if (session != null) {
+                        closeSession(finish = true)
+                        flushSentence()
+                    }
+                    if (!isCurrentStream()) continue
+                    readIndex = skipTo
+                    continue
+                }
                 if (ended && ring.writeIndex <= readIndex) {
                     // end of the media item: finish the session to get its last words
                     if (session != null) {
@@ -443,11 +468,13 @@ class LiveCaptionsEngine(
      * take long): then they are dropped and false is returned.
      */
     private fun pushChecked(buffer: FloatArray, count: Int): Boolean {
+        val pushStarted = System.nanoTime()
         val events = session!!.push(
             buffer,
             0,
             count,
         )
+        stats.asrBusyNs.addAndGet(System.nanoTime() - pushStarted)
         stats.asrSamples.addAndGet(count.toLong())
         if (events.isNotEmpty()) asrSilentSamples = 0 else asrSilentSamples += count
         if (!isCurrentStream()) return false
@@ -467,6 +494,9 @@ class LiveCaptionsEngine(
     }
 
     private var sessionCount = 0
+
+    /** The recognition thread's read position in the ring, for the lag in the stage log. */
+    @Volatile private var asrReadIndex = 0L
 
     private fun closeSession(finish: Boolean) {
         val s = session ?: return
@@ -1191,7 +1221,16 @@ class LiveCaptionsEngine(
             Event.ASR_PARTIAL,
             "recognized ${now.recognizedMs}ms (+${now.recognizedMs - before.recognizedMs}ms) " +
                 "sessions=${stats.sessions.get()} partials=${now.partials} " +
-                "(+${now.partials - before.partials}) eou=${stats.asrEndOfTurns.get()}",
+                "(+${now.partials - before.partials}) eou=${stats.asrEndOfTurns.get()} " +
+                "rtf=${"%.2f".format(
+                    java.util.Locale.ROOT,
+                    stats.realTimeFactor(),
+                )} " +
+                "lag=${(ring.writeIndex - asrReadIndex).coerceAtLeast(
+                    0,
+                ) * 1000 / TARGET_SAMPLE_RATE}ms " +
+                "catch-ups=${stats.asrCatchUps.get()} " +
+                "skipped=${stats.asrSkippedSamples.get() * 1000 / TARGET_SAMPLE_RATE}ms",
         )
         logger.event(
             Level.INFO,
@@ -1217,6 +1256,19 @@ class LiveCaptionsEngine(
     }
 
     companion object {
+        /**
+         * Java priorities map to Linux nice values on Android (libartpalette kNiceValues):
+         * NORM_PRIORITY = nice 0, NORM_PRIORITY - 1 = nice 10 (ANDROID_PRIORITY_BACKGROUND), +1 = -2.
+         * The translator ran at NORM_PRIORITY - 1, i.e. as a background thread: next to the
+         * recognizer and video decoding at nice 0 it got about a tenth of a contended core
+         * (CFS weight 110 vs 1024), and on Android < 12 it was also moved to the background
+         * cgroup (little cores only). Its threads (and ONNX Runtime's workers, created from
+         * it) now run at normal priority, the recognizer slightly above it: when both cannot
+         * keep up, falling behind in recognition costs more than a later translation.
+         */
+        const val ASR_THREAD_PRIORITY = Thread.NORM_PRIORITY + 1
+        const val TRANSLATION_THREAD_PRIORITY = Thread.NORM_PRIORITY
+
         const val DRAFT_ID = 0L
 
         /** The videos are always English: recognition runs in English only, no language ID. */

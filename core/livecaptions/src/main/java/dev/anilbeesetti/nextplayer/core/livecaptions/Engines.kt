@@ -112,6 +112,7 @@ class NativeEngineFactory(
             threads = config.translationThreads,
             beam = config.translationBeam,
             useNnapi = nnapi,
+            allowSpinning = config.translationSpinning,
             log = log,
         )
         if (config.translatorBackend != TranslatorBackend.MARIAN_ONNX_NNAPI) return marian(false)
@@ -175,6 +176,12 @@ data class LiveCaptionsConfig(
     val lowCpu: Boolean = true,
     val translationThreads: Int = 2,
     val translationBeam: Int = 1,
+    /**
+     * ONNX Runtime's busy-waiting worker threads (its default is on). Off: the spinning workers
+     * kept the phone's big cores at 100% between operators and slowed the speech recognizer
+     * running beside them (measured in RealTimeFactorBenchmark).
+     */
+    val translationSpinning: Boolean = false,
     /** Which translator is loaded; see [TranslatorBackend]. */
     val translatorBackend: TranslatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
     /** CTranslate2 model directory (with source.spm / target.spm), for [TranslatorBackend.CTRANSLATE2]. */
@@ -197,6 +204,14 @@ data class LiveCaptionsConfig(
      * recognition starts [overlapMs] before the newest audio instead of seconds behind.
      */
     val maxStartBacklogMs: Long = 3_000,
+    /**
+     * The recognizer may lag at most this far behind the newest audio. A phone that recognizes
+     * slower than real time otherwise fell further behind with every sentence until the 30 s
+     * ring overflowed, and then restarted at the oldest audio still kept: captions stayed ~30 s
+     * late for good (shown long after the speech, finals dropped as stale). Beyond this lag the
+     * recognizer finishes its sentence and continues [overlapMs] before the newest audio.
+     */
+    val maxRecognitionLagMs: Long = 6_000,
     /** A pause longer than this closes a sentence (see [SentenceStabilizer]). */
     val sentenceMaxGapMs: Long = SentenceStabilizer.DEFAULT_MAX_GAP_MS,
     /** A sentence longer than this is split. */

@@ -103,6 +103,16 @@ class TinyAsrEngine private constructor(private var handle: Long) : Closeable {
     }
 
     companion object {
+        /**
+         * The cores the recognition thread is pinned to for these cpu_capacity values (indices);
+         * see [configureThreadsForCurrentThread]. Needs the native library.
+         */
+        fun selectRecognitionCores(capacities: IntArray): List<Int> {
+            check(NativeLibraries.loadAsr()) { "livecaptions_asr native library unavailable" }
+            return TinyAsrNative.nativeSelectCores(capacities).toList()
+                .mapIndexedNotNull { i, selected -> i.takeIf { selected } }
+        }
+
         /** Loads the models, or throws with the reason (missing native library, bad file...). */
         fun load(asrModel: File, vadModel: File): TinyAsrEngine {
             check(NativeLibraries.loadAsr()) { "livecaptions_asr native library unavailable" }

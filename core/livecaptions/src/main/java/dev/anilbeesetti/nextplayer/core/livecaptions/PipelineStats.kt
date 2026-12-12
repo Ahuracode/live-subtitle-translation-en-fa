@@ -27,6 +27,16 @@ class PipelineStats {
     val asrSamples = AtomicLong()
     val sessions = AtomicInteger()
 
+    /**
+     * Time the recognizer spent computing (inside push / finish): divided by the audio it
+     * recognized, its real-time factor on this device (above 1: slower than the speech).
+     */
+    val asrBusyNs = AtomicLong()
+
+    /** Audio the recognizer skipped because it fell too far behind (see maxRecognitionLagMs). */
+    val asrSkippedSamples = AtomicLong()
+    val asrCatchUps = AtomicInteger()
+
     /** Recognizer events. */
     val asrPartials = AtomicInteger()
     val asrCommitWords = AtomicInteger()
@@ -75,6 +85,13 @@ class PipelineStats {
 
     data class Level(val peakDb: Int, val rmsDb: Int)
 
+    /** Recognizer compute time / recognized audio time (0 before any audio was recognized). */
+    fun realTimeFactor(): Double {
+        val samples = asrSamples.get()
+        if (samples == 0L) return 0.0
+        return asrBusyNs.get() / 1e9 / (samples.toDouble() / SAMPLE_RATE)
+    }
+
     fun snapshot() = Snapshot(
         audioMs = pcmSamples.get() * 1000 / SAMPLE_RATE,
         recognizedMs = asrSamples.get() * 1000 / SAMPLE_RATE,
@@ -83,6 +100,7 @@ class PipelineStats {
         drafts = drafts.get(),
         finals = finals.get(),
         persian = persianTexts.get(),
+        realTimeFactor = realTimeFactor(),
     )
 
     /** What the debug line on the player shows. */
@@ -94,6 +112,8 @@ class PipelineStats {
         val drafts: Int = 0,
         val finals: Int = 0,
         val persian: Int = 0,
+        /** See [realTimeFactor]; above 1 the device cannot recognize in real time. */
+        val realTimeFactor: Double = 0.0,
     )
 
     companion object {

@@ -16,6 +16,9 @@ internal object TinyAsrNative {
 
     @JvmStatic external fun nativePinToBigCores(): Int
 
+    /** The cores [nativePinToBigCores] would pick for these cpu_capacity values (for tests). */
+    @JvmStatic external fun nativeSelectCores(capacities: IntArray): BooleanArray
+
     @JvmStatic external fun nativeSessionNew(
         models: Long,
         langs: String?,

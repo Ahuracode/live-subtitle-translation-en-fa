@@ -234,6 +234,8 @@ class LiveCaptionsEngineTest {
             LiveCaptionsConfig(
                 translationQueueCapacity = 2,
                 maxStartBacklogMs = Long.MAX_VALUE,
+                // 8 s of audio arrive at once here: no catch-up skipping
+                maxRecognitionLagMs = Long.MAX_VALUE,
             ),
         )
         engine.start()

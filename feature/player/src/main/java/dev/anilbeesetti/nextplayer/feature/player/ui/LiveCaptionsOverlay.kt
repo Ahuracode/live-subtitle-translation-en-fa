@@ -189,7 +189,12 @@ fun LiveCaptionsOverlay(
                 // debug: which stage the captions reached, without needing the log
                 EnglishDebugCaption(
                     "${status.javaClass.simpleName} · audio ${pipeline.audioMs / 1000}s · " +
-                        "asr ${pipeline.recognizedMs / 1000}s ${pipeline.partials}p " +
+                        "asr ${pipeline.recognizedMs / 1000}s " +
+                        "rtf ${"%.2f".format(
+                            java.util.Locale.ROOT,
+                            pipeline.realTimeFactor,
+                        )} " +
+                        "${pipeline.partials}p " +
                         "${pipeline.committedWords}w · fa ${pipeline.persian} · " +
                         "mt ${translatorStatus.javaClass.simpleName} · pos ${positionMs / 1000}s",
                     prefix = "",

@@ -167,7 +167,11 @@ class StageDiagnosticsTest {
         val engine = LiveCaptionsEngine(
             wordsFactory(silent = true),
             SubtitleManager(),
-            LiveCaptionsConfig(statsIntervalMs = 50),
+            // 21 s of audio arrive at once here: no catch-up skipping
+            LiveCaptionsConfig(
+                statsIntervalMs = 50,
+                maxRecognitionLagMs = Long.MAX_VALUE,
+            ),
             logger = lines.logger,
         )
         engine.start()

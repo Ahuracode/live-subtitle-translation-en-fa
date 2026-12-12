@@ -474,12 +474,17 @@ class MarianTranslator private constructor(
          * [threads]: intra-op threads per graph; 2 keeps a phone responsive while playing video.
          * [useNnapi]: add the NNAPI execution provider (ONNX Runtime runs the nodes NNAPI does
          * not support on the CPU); a graph that cannot be created with it is loaded on the CPU.
+         * [allowSpinning]: let ONNX Runtime's intra-op threads busy-wait between operators (its
+         * default). Off here: on a phone the translator shares the few big cores with the speech
+         * recognizer and the video decoder, and spinning workers burn those cores at 100% for
+         * the whole sentence, slowing recognition (see docs/LIVE_CAPTIONS.md, measurements).
          */
         fun load(
             dir: File,
             threads: Int = 2,
             beam: Int = 1,
             useNnapi: Boolean = false,
+            allowSpinning: Boolean = false,
             log: (String, Throwable?) -> Unit = { _, _ -> },
         ): MarianTranslator {
             val env = OrtEnvironment.getEnvironment()
@@ -490,6 +495,15 @@ class MarianTranslator private constructor(
                 OrtSession.SessionOptions().use { options ->
                     options.setIntraOpNumThreads(threads)
                     options.setInterOpNumThreads(1)
+                    val spin = if (allowSpinning) "1" else "0"
+                    options.addConfigEntry(
+                        "session.intra_op.allow_spinning",
+                        spin,
+                    )
+                    options.addConfigEntry(
+                        "session.inter_op.allow_spinning",
+                        spin,
+                    )
                     options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     if (nnapi) options.addNnapi()
                     env.createSession(
