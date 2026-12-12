@@ -71,7 +71,7 @@ import dev.anilbeesetti.nextplayer.core.ui.components.LocalTopLevelFabSetter
 import dev.anilbeesetti.nextplayer.core.ui.components.TopLevelFabState
 import dev.anilbeesetti.nextplayer.core.ui.components.thenIf
 import dev.anilbeesetti.nextplayer.core.ui.theme.NextPlayerTheme
-import dev.anilbeesetti.nextplayer.logs.SystemLogsActivity
+import dev.anilbeesetti.nextplayer.logs.DiagnosticsActivity
 import dev.anilbeesetti.nextplayer.navigation.NextNavigationBar
 import dev.anilbeesetti.nextplayer.navigation.NextNavigationRail
 import dev.anilbeesetti.nextplayer.navigation.TopLevelDestination
@@ -198,11 +198,11 @@ class MainActivity : FragmentActivity() {
                             )
                             settingsNavGraph(
                                 backStack = navState.currentStack,
-                                onOpenSystemLogs = {
+                                onOpenDiagnostics = {
                                     startActivity(
                                         Intent(
                                             this@MainActivity,
-                                            SystemLogsActivity::class.java,
+                                            DiagnosticsActivity::class.java,
                                         ),
                                     )
                                 },

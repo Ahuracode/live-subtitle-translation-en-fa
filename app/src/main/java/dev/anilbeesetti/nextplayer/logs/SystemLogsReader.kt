@@ -1,15 +1,10 @@
 package dev.anilbeesetti.nextplayer.logs
 
 import android.content.Context
-import android.os.Build
-import android.os.Environment
-import android.os.StatFs
-import dev.anilbeesetti.nextplayer.BuildConfig
 import dev.anilbeesetti.nextplayer.core.common.logs.AppLog
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,7 +21,6 @@ object SystemLogsReader {
     private const val LOGCAT_TAIL = 3000
     private const val CRASH_TAIL_LINES = 400
     private const val MAX_CRASH_FILES = 5
-    private const val BYTES_PER_MB = 1_048_576
 
     private val threadTimeLine = Regex(
         """^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3}\s+(\d+)\s+(\d+)\s+([VDIWEFA])\s+""",
@@ -47,49 +41,12 @@ object SystemLogsReader {
         val logcat = readLogcat()
         Snapshot(
             capturedAtMs = System.currentTimeMillis(),
-            deviceInfo = deviceInfo(context = context),
+            deviceInfo = DebugContext.build(context = context),
             appEvents = AppLog.snapshot(),
             crashReports = crashReports(context = context),
             logcat = logcat.lines,
             logcatTruncated = logcat.truncated,
         )
-    }
-
-    private fun deviceInfo(context: Context): String {
-        val packageInfo = runCatching {
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                0,
-            )
-        }.getOrNull()
-        val stats = StatFs(Environment.getDataDirectory().absolutePath)
-        val runtime = Runtime.getRuntime()
-        return buildString {
-            appendLine("Package: ${context.packageName}")
-            appendLine("App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            appendLine("Build type: ${BuildConfig.BUILD_TYPE}")
-            if (packageInfo != null) {
-                appendLine("Installed: ${AppLog.formatStamp(packageInfo.lastUpdateTime)}")
-            }
-            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("Build id: ${Build.DISPLAY}")
-            appendLine(
-                "Device: ${Build.MANUFACTURER} ${Build.MODEL} " +
-                    "(${Build.DEVICE}, ${Build.PRODUCT})",
-            )
-            appendLine("Hardware: ${Build.HARDWARE} / ${Build.BOARD}")
-            appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
-            appendLine("Locale: ${Locale.getDefault().toLanguageTag()}")
-            appendLine(
-                "Heap: max ${runtime.maxMemory() / BYTES_PER_MB} MB, " +
-                    "free ${runtime.freeMemory() / BYTES_PER_MB} MB",
-            )
-            appendLine(
-                "Storage: ${stats.availableBytes / BYTES_PER_MB} MB free " +
-                    "of ${stats.totalBytes / BYTES_PER_MB} MB",
-            )
-            appendLine("Process: pid ${android.os.Process.myPid()}")
-        }.trimEnd()
     }
 
     private fun crashReports(context: Context): List<CrashReport> {
@@ -113,6 +70,9 @@ object SystemLogsReader {
     }
 
     private class Logcat(val lines: List<String>, val truncated: Boolean)
+
+    /** The logcat of this process (and the crash buffer), newest [LOGCAT_TAIL] lines. */
+    fun readLogcatLines(): List<String> = readLogcat().lines
 
     private fun readLogcat(): Logcat {
         val pid = android.os.Process.myPid()

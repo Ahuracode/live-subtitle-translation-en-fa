@@ -50,6 +50,11 @@
         <activity android:name=".crash.CrashActivity" />
 
         <activity
+            android:name=".logs.DiagnosticsActivity"
+            android:exported="false"
+            android:label="@string/diagnostics_title" />
+
+        <activity
             android:name=".logs.SystemLogsActivity"
             android:exported="false"
             android:label="@string/logs_title" />

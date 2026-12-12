@@ -7,6 +7,20 @@ plugins {
     alias(libs.plugins.koin.compiler)
 }
 
+// Commit the APK was built from, for the head of exported logs (CI sets GITHUB_SHA).
+val gitSha: String = providers.environmentVariable("GITHUB_SHA").orNull
+    ?: runCatching {
+        providers.exec {
+            commandLine(
+                "git",
+                "rev-parse",
+                "HEAD",
+            )
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim()
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+    ?: "unknown"
+
 android {
     namespace = "dev.anilbeesetti.nextplayer"
 
@@ -19,6 +33,11 @@ android {
         versionName = "0.21.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+        buildConfigField(
+            "String",
+            "GIT_SHA",
+            "\"$gitSha\"",
+        )
     }
 
     buildFeatures {
@@ -120,6 +139,7 @@ dependencies {
 
     implementation(project(":core:common"))
     implementation(project(":core:data"))
+    implementation(project(":core:livecaptions"))
     implementation(project(":core:media"))
     implementation(project(":core:model"))
     implementation(project(":core:ui"))

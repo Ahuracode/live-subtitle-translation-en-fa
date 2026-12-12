@@ -9,6 +9,9 @@ import dev.anilbeesetti.nextplayer.core.common.di.DiQualifiers
 import dev.anilbeesetti.nextplayer.core.common.logs.AppLog
 import dev.anilbeesetti.nextplayer.core.data.repository.NetworkConnectionRepository
 import dev.anilbeesetti.nextplayer.core.media.network.keys.SshKeyStore
+import dev.anilbeesetti.nextplayer.logs.AppLifecycleLogger
+import dev.anilbeesetti.nextplayer.logs.DebugContext
+import dev.anilbeesetti.nextplayer.logs.MainThreadWatchdog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -35,9 +38,18 @@ class NextPlayerApplication :
     override fun onCreate() {
         super.onCreate()
         AppLog.install(context = this)
+        registerActivityLifecycleCallbacks(AppLifecycleLogger())
+        MainThreadWatchdog().start()
         startKoin<NextPlayerApplication> {
             allowOverride(override = false)
             androidContext(androidContext = this@NextPlayerApplication)
+        }
+        applicationScope.launch {
+            // the debug context at the head of this session's log
+            Logger.logInfo(
+                tag = TAG,
+                message = "debug context:\n" + DebugContext.build(this@NextPlayerApplication),
+            )
         }
         applicationScope.launch {
             runCatching {
@@ -52,6 +64,16 @@ class NextPlayerApplication :
                 )
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        AppLifecycleLogger.logTrimMemory(level)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        AppLifecycleLogger.logLowMemory()
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = imageLoader

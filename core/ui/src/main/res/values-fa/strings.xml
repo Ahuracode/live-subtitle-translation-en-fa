@@ -415,8 +415,8 @@
     <string name="live_captions_import_partial">%1$d فایل وارد شد؛ %2$d مدل هنوز موجود نیست</string>
     <string name="live_captions_import_failed">این فایل‌ها مطابقت نداشتند و استفاده نشدند: %1$s</string>
     <!-- گزارش سیستم (صفحه‌ی عیب‌یابی) -->
-    <string name="logs_name">لاگ سیستم</string>
-    <string name="logs_description">اطلاعات دستگاه، رویدادهای برنامه، گزارش کرش و خروجی فایل لاگ</string>
+    <string name="logs_name">لاگ و عیب‌یابی</string>
+    <string name="logs_description">لاگ کامل، خروجی txt کل لاگ، گزارش کرش و لاگ سیستم</string>
     <string name="logs_title">لاگ سیستم</string>
     <string name="logs_refresh">به‌روزرسانی</string>
     <string name="logs_auto_refresh">به‌روزرسانی خودکار</string>
@@ -427,7 +427,7 @@
     <string name="logs_copy">کپی لاگ</string>
     <string name="logs_copied">لاگ در کلیپ‌بورد کپی شد</string>
     <string name="logs_clear">پاک‌کردن لاگ</string>
-    <string name="logs_clear_confirm">رویدادهای حافظه و گزارش‌های کرش ذخیره‌شده حذف شوند؟</string>
+    <string name="logs_clear_confirm">همهٔ فایل‌های لاگ ذخیره‌شده، گزارش‌های کرش و رویدادهای حافظه حذف شوند؟</string>
     <string name="logs_search_hint">جست‌وجو در لاگ</string>
     <string name="logs_filter_all">همه</string>
     <string name="logs_filter_warnings">هشدار به بالا</string>
@@ -440,6 +440,19 @@
     <string name="logs_empty">برای این فیلتر چیزی ثبت نشده</string>
     <string name="logs_line_count">%1$d خط</string>
     <string name="logs_truncated">فقط %1$d خط اول نمایش داده می‌شود؛ فیلتر را محدودتر کن.</string>
+    <string name="diagnostics_title">لاگ و عیب‌یابی</string>
+    <string name="diagnostics_detailed_logging">لاگ کامل (جزئیات)</string>
+    <string name="diagnostics_detailed_logging_desc">خط‌های دیباگ هم ذخیره شوند (وضعیت پخش، همهٔ پیش‌نویس‌های زیرنویس زنده و متن آن‌ها، نام فایل‌ها). خاموش: فقط اطلاعات، هشدارها و خطاها.</string>
+    <string name="diagnostics_export_full">خروجی کامل لاگ (txt)</string>
+    <string name="diagnostics_export_full_desc">ذخیرهٔ یک فایل متنی با اطلاعات دستگاه و برنامه، همهٔ لاگ‌های ذخیره‌شده، گزارش‌های کرش و لاگ‌کت</string>
+    <string name="diagnostics_share_full">اشتراک‌گذاری لاگ کامل</string>
+    <string name="diagnostics_share_full_desc">ارسال همین فایل txt با برنامهٔ دیگر</string>
+    <string name="diagnostics_view_logs">مشاهدهٔ لاگ‌ها</string>
+    <string name="diagnostics_view_logs_desc">اطلاعات دستگاه، رویدادهای برنامه، گزارش‌های کرش و لاگ‌کت با جست‌وجو و فیلتر</string>
+    <string name="diagnostics_clear_desc">حذف فایل‌های لاگ ذخیره‌شده و گزارش‌های کرش</string>
+    <string name="diagnostics_log_size">حجم لاگ ذخیره‌شده: %1$s</string>
+    <string name="diagnostics_preparing">در حال آماده‌سازی فایل لاگ…</string>
+    <string name="diagnostics_cleared">لاگ‌ها پاک شدند</string>
     <string name="live_captions_error_translator_load">مدل ترجمه بارگذاری نشد؛ زیرنویسی نمایش داده نمی‌شود. مدل‌ها یا گزارش را بررسی کنید (تنظیمات › لاگ سیستم).</string>
     <string name="live_captions_error_translation">ترجمه با خطا روبه‌رو است؛ زیرنویس نمایش داده نمی‌شود. گزارش را ببینید (تنظیمات › لاگ سیستم).</string>
     <string name="live_captions_debug_english">نمایش متن انگلیسی (اشکال‌زدایی)</string>

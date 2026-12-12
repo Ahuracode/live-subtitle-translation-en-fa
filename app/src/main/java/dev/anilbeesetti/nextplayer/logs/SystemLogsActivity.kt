@@ -457,10 +457,11 @@ private fun SystemLogsScreen(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        AppLog.clear()
-                        AppLog.deleteCrashReports(context)
                         confirmClear = false
-                        refresh()
+                        scope.launch {
+                            FullLogExport.clear(context)
+                            refresh()
+                        }
                     },
                 ) {
                     Text(text = stringResource(R.string.logs_clear))

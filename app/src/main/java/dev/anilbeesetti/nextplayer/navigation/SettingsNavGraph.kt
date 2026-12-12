@@ -30,7 +30,7 @@ import dev.anilbeesetti.nextplayer.settings.navigation.thumbnailPreferencesEntry
 
 fun EntryProviderScope<NavKey>.settingsNavGraph(
     backStack: NavBackStack<NavKey>,
-    onOpenSystemLogs: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
 ) {
     settingsEntry(
         onNavigateUp = { backStack.removeLastIfNotRoot() },
@@ -44,7 +44,7 @@ fun EntryProviderScope<NavKey>.settingsNavGraph(
                 Setting.SUBTITLE -> backStack.navigateToSubtitlePreferences()
                 Setting.GENERAL -> backStack.navigateToGeneralPreferences()
                 Setting.ABOUT -> backStack.navigateToAboutPreferences()
-                Setting.LOGS -> onOpenSystemLogs()
+                Setting.LOGS -> onOpenDiagnostics()
             }
         },
     )

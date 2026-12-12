@@ -660,8 +660,8 @@
     <string name="live_captions_import_partial">Imported %1$d files; %2$d models are still missing</string>
     <string name="live_captions_import_failed">These files did not match and were not used: %1$s</string>
     <!-- System logs (diagnostics screen) -->
-    <string name="logs_name">System logs</string>
-    <string name="logs_description">Device info, app events, crash reports and logbook export</string>
+    <string name="logs_name">Logs &amp; diagnostics</string>
+    <string name="logs_description">Detailed logging, full .txt log export, crash reports and system logs</string>
     <string name="logs_title">System logs</string>
     <string name="logs_refresh">Refresh</string>
     <string name="logs_auto_refresh">Auto refresh</string>
@@ -672,7 +672,7 @@
     <string name="logs_copy">Copy logs</string>
     <string name="logs_copied">Logs copied to the clipboard</string>
     <string name="logs_clear">Clear logs</string>
-    <string name="logs_clear_confirm">Delete the in-memory events and the saved crash reports?</string>
+    <string name="logs_clear_confirm">Delete every saved log file, the crash reports and the in-memory events?</string>
     <string name="logs_search_hint">Search logs</string>
     <string name="logs_filter_all">All</string>
     <string name="logs_filter_warnings">Warnings+</string>
@@ -685,6 +685,19 @@
     <string name="logs_empty">Nothing recorded for this filter</string>
     <string name="logs_line_count">%1$d lines</string>
     <string name="logs_truncated">Showing the first %1$d lines; narrow the filter to see more.</string>
+    <string name="diagnostics_title">Logs &amp; diagnostics</string>
+    <string name="diagnostics_detailed_logging">Detailed logging</string>
+    <string name="diagnostics_detailed_logging_desc">Also keep debug lines (playback states, every live caption draft and its text, file names). Off: info, warnings and errors only.</string>
+    <string name="diagnostics_export_full">Export full log (.txt)</string>
+    <string name="diagnostics_export_full_desc">Save one text file with the device and app info, every saved log, crash reports and logcat</string>
+    <string name="diagnostics_share_full">Share full log</string>
+    <string name="diagnostics_share_full_desc">Send the same .txt file with another app</string>
+    <string name="diagnostics_view_logs">View logs</string>
+    <string name="diagnostics_view_logs_desc">Device info, app events, crash reports and logcat with search and filters</string>
+    <string name="diagnostics_clear_desc">Delete the saved log files and crash reports</string>
+    <string name="diagnostics_log_size">Saved logs: %1$s</string>
+    <string name="diagnostics_preparing">Preparing the log file…</string>
+    <string name="diagnostics_cleared">Logs cleared</string>
     <string name="live_captions_error_translator_load">Translation model could not be loaded: no captions can be shown. Check the models or the log (Settings › System logs).</string>
     <string name="live_captions_error_translation">Translation is failing: captions cannot be shown. See the log (Settings › System logs).</string>
     <string name="live_captions_debug_english">Show English text (debug)</string>
