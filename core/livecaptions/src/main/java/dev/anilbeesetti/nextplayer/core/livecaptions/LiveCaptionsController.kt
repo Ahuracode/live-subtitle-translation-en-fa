@@ -241,7 +241,11 @@ class LiveCaptionsController(context: Context) {
     val captions get() = subtitles.snapshot
 
     @Volatile private var engine: LiveCaptionsEngine? = null
-    private var enabled = false
+
+    @Volatile private var enabled = false
+
+    /** Whether the user's live captions switch is on (read from the audio thread). */
+    val isEnabled: Boolean get() = enabled
     private var downloadJob: Job? = null
 
     /** Completes when every engine stopped so far has released its threads and models. */

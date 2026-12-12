@@ -1107,16 +1107,23 @@ class PlayerService : MediaSessionService() {
                 hdrToneMapping.codecFactory(super.getCodecAdapterFactory())
 
             // Live captions read the decoded PCM here instead of decoding the audio a second
-            // time. The tap passes the audio through unchanged.
+            // time. The tap passes the audio through unchanged. While captions are on, encoded
+            // audio (AC-3 / E-AC-3 / DTS passthrough, offload) is decoded instead of bypassing
+            // the tap. The stored preference is read too: it is known before the controller
+            // follows it, which can be after the first track was selected.
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .setAudioProcessors(arrayOf(LiveCaptionsAudioTap(liveCaptionsController.audioSink)))
-                .build()
+            ): AudioSink = CaptionsPcmAudioSink(
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(
+                        arrayOf(LiveCaptionsAudioTap(liveCaptionsController.audioSink)),
+                    )
+                    .build(),
+            ) { liveCaptionsController.isEnabled || playerPreferences.liveCaptionsEnabled }
         }.setDecoderManager(decoderManager = decoderManager)
 
         trackSelector = DefaultTrackSelector(applicationContext).apply {
