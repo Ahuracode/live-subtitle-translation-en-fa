@@ -1164,6 +1164,7 @@ class PlayerService : MediaSessionService() {
             }
 
         decoderManager.attach(player = player)
+        player.addListener(PlaybackEventLogger(player))
         player.addListener(
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {

@@ -86,11 +86,13 @@ class LiveCaptionsController(context: Context) {
                 error,
             )
         }
+        // the logger already applied its own level switch ([setVerboseLogging])
         AppLog.record(
             level = level.letter,
             tag = tag,
             message = message,
             stack = error?.stackTraceToString(),
+            force = true,
         )
     }
 
@@ -111,6 +113,10 @@ class LiveCaptionsController(context: Context) {
     val modelsReady: StateFlow<Boolean?> = _modelsReady.asStateFlow()
 
     init {
+        scope.launch {
+            // the app-wide "detailed logging" switch also turns on verbose captions logging
+            AppLog.detailedLogging.collect { applyVerbose() }
+        }
         scope.launch {
             logger.i(
                 Stage.APP,
@@ -164,14 +170,54 @@ class LiveCaptionsController(context: Context) {
             "ABIs ${Build.SUPPORTED_ABIS.joinToString()}, native recognizer ${if (isSupported) "available" else "MISSING: ${NativeLibraries.lastError?.message}"}"
     }
 
-    /** Verbose logging from the user's settings (off by default). */
+    @Volatile
+    private var verboseSetting = false
+
+    /**
+     * Verbose live captions logging from the user's settings (off by default). It is also on
+     * while the app-wide detailed logging ([AppLog.detailedLogging]) is on.
+     */
     fun setVerboseLogging(value: Boolean) {
+        verboseSetting = value
+        applyVerbose()
+    }
+
+    @Synchronized
+    private fun applyVerbose() {
+        val value = verboseSetting || AppLog.detailedLogging.value
         if (logger.verbose == value) return
         logger.verbose = value
         logger.i(
             Stage.APP,
             "verbose logging ${if (value) "on" else "off"}",
         )
+    }
+
+    /**
+     * Live captions state for the head of an exported log: native libraries, model files (size
+     * and verification), status and settings. Reads files: call off the main thread.
+     */
+    fun diagnostics(): String = buildString {
+        val asrError = NativeLibraries.lastError?.message
+        appendLine(
+            "Native recognizer (liblivecaptions_asr): " +
+                if (isSupported) "loaded" else "MISSING ($asrError)",
+        )
+        appendLine(
+            "CTranslate2 bridge (liblivecaptions_ct2): " +
+                if (isCTranslate2Available) "loaded" else "not in this build",
+        )
+        appendLine("Models dir: ${modelManager.modelsDir}")
+        appendLine("Models ready: ${modelManager.missing().isEmpty()}")
+        modelManager.describe().forEach { appendLine("  $it") }
+        appendLine("Captions enabled: $enabled")
+        appendLine("Status: ${status.value}")
+        appendLine("Translator status: ${translatorStatus.value}")
+        appendLine("Translator backend: ${tuning.translatorBackend}")
+        appendLine("Speculative translation: ${tuning.speculativeTranslation}")
+        appendLine("CT2 model dir set: ${tuning.ct2ModelDir.isNotBlank()}")
+        appendLine("Model mirror set: ${modelManager.mirrorBaseUrl != null}")
+        append("Verbose captions logging: ${logger.verbose}")
     }
 
     private fun setStatus(value: LiveCaptionsStatus) {
