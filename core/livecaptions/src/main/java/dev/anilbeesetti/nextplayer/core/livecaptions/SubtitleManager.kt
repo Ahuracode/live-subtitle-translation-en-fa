@@ -258,6 +258,36 @@ object CaptionTimeline {
         }
     }
 
+    /**
+     * The captions around [positionMs] with their media times, for the log: enough to tell a
+     * clock mismatch (captions far from the player's position) from captions that only lack
+     * Persian text. Example: "pos 12.3s; 4 finals, newest #7 9.1-11.8s (until 13.6s) fa; draft
+     * 12.0-13.4s (until 15.2s) no-fa".
+     */
+    fun describe(snapshot: CaptionSnapshot, positionMs: Long): String {
+        fun s(ms: Long) = "${ms / 1000}.${(kotlin.math.abs(ms) % 1000) / 100}s"
+        fun seg(x: SubtitleSegment) = "${s(x.startTimeMs)}-${s(x.endTimeMs)} " +
+            "(until ${s(
+                maxOf(
+                    x.endTimeMs,
+                    x.availableAtMs,
+                ) + HOLD_MS,
+            )}) " +
+            if (x.persianText != null) "fa" else "no-fa ${x.status}"
+        val sb = StringBuilder("pos ").append(s(positionMs)).append("; ")
+        val newest = snapshot.finals.lastOrNull { it.startTimeMs - LEAD_MS <= positionMs }
+            ?: snapshot.finals.firstOrNull()
+        sb.append(snapshot.finals.size).append(" finals")
+        if (newest !=
+            null
+        ) {
+            sb.append(", nearest #").append(newest.id).append(' ').append(seg(newest))
+        }
+        val draft = snapshot.draft
+        sb.append("; draft ").append(if (draft == null) "none" else seg(draft))
+        return sb.toString()
+    }
+
     fun visibleAt(snapshot: CaptionSnapshot, positionMs: Long): SubtitleSegment? {
         val draft = snapshot.draft
         // the newest final whose window contains the position

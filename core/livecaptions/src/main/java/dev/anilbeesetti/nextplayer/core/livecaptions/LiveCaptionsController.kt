@@ -104,6 +104,14 @@ class LiveCaptionsController(context: Context) {
     /** The translator's own state; never overwritten by the recognizer's [status]. */
     val translatorStatus: StateFlow<TranslatorStatus> = _translatorStatus.asStateFlow()
 
+    private val _pipeline = MutableStateFlow(PipelineStats.Snapshot())
+
+    /**
+     * Per-stage counters of the running engine (audio received, recognized, Persian texts),
+     * refreshed every second; shown by the player's debug line.
+     */
+    val pipeline: StateFlow<PipelineStats.Snapshot> = _pipeline.asStateFlow()
+
     private val _modelsReady = MutableStateFlow<Boolean?>(null)
 
     /**
@@ -255,10 +263,16 @@ class LiveCaptionsController(context: Context) {
         override fun onStreamStart(positionUs: Long) {
             unsupportedAudio = false
             pcmLogged = false
+            val at = if (positionUs < 0) "unknown position" else "${positionUs / 1000}ms"
+            val state = when {
+                engine?.isCapturing == true -> "capturing"
+                engine != null -> "loading"
+                else -> "not running"
+            }
             logger.event(
                 CaptionsLogger.Level.INFO,
                 CaptionsLogger.Event.AUDIO_CAPTURE_STARTED,
-                "stream at ${positionUs / 1000}ms, engine ${if (engine != null) "running" else "not running"}",
+                "stream at $at, engine $state",
             )
             engine?.onStreamStart(positionUs)
         }
@@ -337,6 +351,7 @@ class LiveCaptionsController(context: Context) {
 
     private fun checkAudio() {
         val e = engine ?: return
+        _pipeline.value = e.stats.snapshot()
         if (!e.isReady) return
         val now = SystemClock.elapsedRealtime()
         val silentWhilePlaying = playing &&
@@ -685,6 +700,7 @@ class LiveCaptionsController(context: Context) {
             },
         )
         engine = newEngine
+        _pipeline.value = PipelineStats.Snapshot()
         logger.i(
             Stage.APP,
             "starting captions: translator ${config.translatorBackend}, speculative ${config.speculativeTranslation}",

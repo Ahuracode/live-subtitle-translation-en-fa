@@ -30,6 +30,21 @@ class NativePipelineIntegrationTest {
     private val modelsDir = System.getProperty("livecaptions.models.dir")?.let(::File)
     private val audioDir = System.getProperty("livecaptions.audio.dir")?.let(::File)
 
+    /**
+     * Only jfk.wav is always downloaded by CI; the other clips come from an optional archive.
+     * A missing one skips its test instead of failing the job that gates releases (it failed on
+     * every run with FileNotFoundException, hiding whether the real pipeline worked).
+     */
+    private fun assumeFixture(name: String) {
+        assumeTrue(
+            "missing test audio $name",
+            File(
+                audioDir,
+                name,
+            ).isFile,
+        )
+    }
+
     private fun assumeAvailable() {
         assumeTrue(
             nativeDir != null && modelsDir?.isDirectory == true && audioDir?.isDirectory == true,
@@ -222,6 +237,8 @@ class NativePipelineIntegrationTest {
     @Test
     fun recognizesEnglishAndPersianSpeech() {
         assumeAvailable()
+        assumeFixture("librispeech_refs.txt")
+        assumeFixture("fa_refs.txt")
         val factory = NativeEngineFactory(
             models,
             LiveCaptionsConfig(),
@@ -327,6 +344,8 @@ class NativePipelineIntegrationTest {
         speed: Double,
         startUs: Long = 5_000_000L,
     ): List<dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment> {
+        // optional fixtures (LIVECAPTIONS_FIXTURES_URL in CI): skip, not fail, when absent
+        assumeFixture(file)
         val subtitles = SubtitleManager()
         val engine = LiveCaptionsEngine(
             NativeEngineFactory(

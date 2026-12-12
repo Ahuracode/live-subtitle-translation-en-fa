@@ -88,6 +88,9 @@ class LiveCaptionsEngine(
     val isReady: Boolean get() = ready
     private val nextId = AtomicLong(1)
 
+    /** Per-stage counters, logged every [LiveCaptionsConfig.statsIntervalMs] and shown by the debug line. */
+    val stats = PipelineStats()
+
     private var asrThread: Thread? = null
     private var translationThread: Thread? = null
     private val translationQueue = LinkedBlockingDeque<QueuedSentence>()
@@ -107,6 +110,7 @@ class LiveCaptionsEngine(
      */
     override fun onStreamStart(positionUs: Long) {
         hasStream = true
+        stats.streams.incrementAndGet()
         // C.TIME_UNSET is Long.MIN_VALUE + 1: unknown start, assume 0
         streamStartMs = if (positionUs < 0) 0 else positionUs / 1000
         val e = epoch.incrementAndGet()
@@ -127,8 +131,20 @@ class LiveCaptionsEngine(
         // Started mid-stream (captions turned on during playback) or a jump the sink did not
         // flush for: begin a new stream at the reported position.
         if (!hasStream || abs(positionUs / 1000 - newestAudioMs()) > RESYNC_THRESHOLD_MS) {
+            if (hasStream) {
+                stats.resyncs.incrementAndGet()
+                logger.w(
+                    Stage.AUDIO,
+                    "audio at ${positionUs / 1000}ms does not continue the stream " +
+                        "(expected ${newestAudioMs()}ms): new stream",
+                )
+            }
             onStreamStart(positionUs)
         }
+        stats.onPcm(
+            samples,
+            count,
+        )
         ring.write(
             samples,
             0,
@@ -289,6 +305,7 @@ class LiveCaptionsEngine(
         var skipStartBacklog = true
         try {
             while (running) {
+                logStageStats()
                 if (epoch.get() != workEpoch || ring.clearCount != workClear) {
                     // epoch first: see onStreamStart
                     workEpoch = epoch.get()
@@ -416,6 +433,8 @@ class LiveCaptionsEngine(
             0,
             count,
         )
+        stats.asrSamples.addAndGet(count.toLong())
+        if (events.isNotEmpty()) asrSilentSamples = 0 else asrSilentSamples += count
         if (!isCurrentStream()) return false
         handle(events)
         return true
@@ -427,6 +446,7 @@ class LiveCaptionsEngine(
             SOURCE_LANGUAGE,
         )
         sessionOriginIndex = originIndex
+        stats.sessions.incrementAndGet()
         logger.session = ++sessionCount
         logger.d(Stage.ASR) { "session opened at ring index $originIndex" }
     }
@@ -492,6 +512,16 @@ class LiveCaptionsEngine(
         for (event in events) {
             when (event) {
                 is AsrEvent.Commit -> {
+                    stats.asrCommitWords.addAndGet(event.words.size)
+                    if (stats.asrCommitWords.get() == event.words.size &&
+                        event.words.isNotEmpty()
+                    ) {
+                        logger.event(
+                            Level.INFO,
+                            Event.ASR_FINAL,
+                            "first committed words after ${stats.asrSamples.get() / 16}ms of audio",
+                        )
+                    }
                     val words = deduplicator.onCommit(
                         committedTail,
                         event.words.map(::toCaptionWord),
@@ -518,6 +548,14 @@ class LiveCaptionsEngine(
                 is AsrEvent.Replace -> Unit
 
                 is AsrEvent.Partial -> {
+                    if (stats.asrPartials.incrementAndGet() == 1) {
+                        logger.event(
+                            Level.INFO,
+                            Event.ASR_PARTIAL,
+                            "first partial (${event.words.size} words) after " +
+                                "${stats.asrSamples.get() / 16}ms of audio",
+                        )
+                    }
                     // words the committed text already covers are dropped. (Long.MIN_VALUE - 50
                     // overflowed to a huge number before: with nothing committed yet in a session,
                     // every partial word was dropped, so nothing showed until the first commit.)
@@ -540,11 +578,12 @@ class LiveCaptionsEngine(
                 // the source language is fixed: nothing to decide
                 is AsrEvent.Language -> Unit
 
-                is AsrEvent.EndOfTurn -> if (event.p >
-                    0.5
-                ) {
-                    logger.v(Stage.STABILIZER) { "end of turn p=${event.p}" }
-                    stabilizer.flush()?.let(::finalizeSentence)
+                is AsrEvent.EndOfTurn -> {
+                    stats.asrEndOfTurns.incrementAndGet()
+                    if (event.p > 0.5) {
+                        logger.v(Stage.STABILIZER) { "end of turn p=${event.p}" }
+                        stabilizer.flush()?.let(::finalizeSentence)
+                    }
                 }
             }
         }
@@ -571,6 +610,7 @@ class LiveCaptionsEngine(
             return
         }
         val text = words.joinToCaptionText()
+        stats.drafts.incrementAndGet()
         subtitles.setDraft(
             SubtitleSegment(
                 id = DRAFT_ID,
@@ -627,6 +667,7 @@ class LiveCaptionsEngine(
         )
         if (!subtitles.upsert(segment)) return
         metrics.finals.incrementAndGet()
+        stats.finals.incrementAndGet()
         if (reused != null) metrics.finalsReusedDraft.incrementAndGet()
         logger.event(
             Level.INFO,
@@ -907,7 +948,10 @@ class LiveCaptionsEngine(
             )
             null
         }
-        if (!translated.isNullOrBlank()) onTranslationSuccess(translator)
+        if (!translated.isNullOrBlank()) {
+            onTranslationSuccess(translator)
+            stats.persianTexts.incrementAndGet()
+        }
         metrics.recordFinal(
             waitMs,
             ageMs(started),
@@ -972,7 +1016,7 @@ class LiveCaptionsEngine(
             source = request.text,
             translation = translated,
         )
-        subtitles.setDraftTranslation(
+        val taken = subtitles.setDraftTranslation(
             DraftTranslation(
                 seq = request.seq,
                 generation = request.generation,
@@ -980,6 +1024,28 @@ class LiveCaptionsEngine(
                 text = translated,
             ),
         )
+        if (taken) {
+            stats.persianTexts.incrementAndGet()
+            // once per sentence at INFO, so a default log shows Persian reached the overlay
+            if (!SubtitleManager.sameStart(
+                    lastLoggedDraftStartMs,
+                    request.startMs,
+                )
+            ) {
+                lastLoggedDraftStartMs = request.startMs
+                logger.event(
+                    Level.INFO,
+                    Event.SUBTITLE_PUBLISHED,
+                    "draft Persian for the sentence at ${request.startMs}ms " +
+                        "(newest audio ${newestAudioMs()}ms) mt=${ageMs(started)}ms " +
+                        "words=${request.words}",
+                )
+            }
+        } else {
+            logger.eventV(Event.TRANSLATION_DROPPED) {
+                "draft #${request.seq} result not taken (seeked away or a newer one is shown)"
+            }
+        }
         perf(
             "speculative ${translator.label} mt=${ageMs(started)}ms " +
                 "since-request=${ageMs(request.requestedAtNs)}ms words=${request.words}",
@@ -1050,6 +1116,71 @@ class LiveCaptionsEngine(
 
     private fun ageMs(sinceNs: Long): Long = (System.nanoTime() - sinceNs) / 1_000_000
 
+    @Volatile private var lastLoggedDraftStartMs = Long.MIN_VALUE / 2
+
+    // ---- per-stage summary (recognition thread) ----
+
+    /** Audio pushed to the recognizer since its last event (for the "hears nothing" warning). */
+    private var asrSilentSamples = 0L
+    private var silentWarned = false
+    private var lastLevel: PipelineStats.Level? = null
+    private var statsAt = System.nanoTime()
+    private var lastStats = PipelineStats.Snapshot()
+
+    /**
+     * Every [LiveCaptionsConfig.statsIntervalMs] while audio flows: one line per stage with its counts, so a log
+     * shows the first stage that stays at zero (no audio, a recognizer that hears nothing, no
+     * Persian text...).
+     */
+    private fun logStageStats() {
+        if (ageMs(statsAt) < config.statsIntervalMs) return
+        statsAt = System.nanoTime()
+        val now = stats.snapshot()
+        val before = lastStats
+        lastStats = now
+        if (now == before) return // paused: nothing new
+        val level = stats.takeLevel()?.also { lastLevel = it }
+        logger.event(
+            Level.INFO,
+            Event.AUDIO_PCM_RECEIVED,
+            "audio ${now.audioMs}ms (+${now.audioMs - before.audioMs}ms) " +
+                "streams=${stats.streams.get()} resyncs=${stats.resyncs.get()} " +
+                (
+                    level?.let {
+                        "level peak=${it.peakDb}dBFS rms=${it.rmsDb}dBFS"
+                    } ?: "no new audio"
+                    ),
+        )
+        logger.event(
+            Level.INFO,
+            Event.ASR_PARTIAL,
+            "recognized ${now.recognizedMs}ms (+${now.recognizedMs - before.recognizedMs}ms) " +
+                "sessions=${stats.sessions.get()} partials=${now.partials} " +
+                "(+${now.partials - before.partials}) eou=${stats.asrEndOfTurns.get()}",
+        )
+        logger.event(
+            Level.INFO,
+            Event.ASR_FINAL,
+            "committed words=${now.committedWords} " +
+                "(+${now.committedWords - before.committedWords}) " +
+                "drafts=${now.drafts} finals=${now.finals} persian=${now.persian} " +
+                "(+${now.persian - before.persian})",
+        )
+        if (asrSilentSamples >= SILENT_WARNING_SAMPLES && !silentWarned) {
+            silentWarned = true
+            logger.w(
+                Stage.ASR,
+                "the recognizer returned no event for ${asrSilentSamples / 16}ms of audio " +
+                    "(level ${lastLevel?.let {
+                        "peak ${it.peakDb}dBFS rms ${it.rmsDb}dBFS"
+                    } ?: "unknown"}): " +
+                    "no speech heard (quiet or music-only audio?)",
+            )
+        } else if (asrSilentSamples == 0L) {
+            silentWarned = false
+        }
+    }
+
     companion object {
         const val DRAFT_ID = 0L
 
@@ -1062,6 +1193,9 @@ class LiveCaptionsEngine(
         private const val IDLE_POLL_MS = 50L
 
         private const val METRICS_INTERVAL_MS = 30_000L
+
+        /** Recognizer output missing for this much audio (20 s) is worth a warning. */
+        private const val SILENT_WARNING_SAMPLES = 20L * TARGET_SAMPLE_RATE
 
         /** Failed translations in a row before the UI is told the translator is failing. */
         private const val FAILURES_BEFORE_REPORTING = 2

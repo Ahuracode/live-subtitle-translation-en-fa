@@ -100,10 +100,11 @@ fun LiveCaptionsOverlay(
     }
 
     // only Persian is shown (the English recognition reaches the screen only in the debug mode)
-    val line = CaptionTimeline.persianAt(
+    val shown = CaptionTimeline.persianAt(
         snapshot,
         positionMs,
-    )?.let(::captionLine)
+    )
+    val line = shown?.let(::captionLine)
     val english = if (style.showEnglishDebug) {
         CaptionTimeline.visibleAt(
             snapshot,
@@ -112,8 +113,10 @@ fun LiveCaptionsOverlay(
     } else {
         null
     }
-    // why the screen shows no Persian line, logged once per change (verbose log only)
-    val hiddenReason = if (line == null && controller.logger.verbose) {
+    // Why the screen shows no Persian line, logged once per change of reason (also without
+    // verbose logging: it is the last stage, the one a "no captions" log must show), with the
+    // media times of the captions around the player's position.
+    val hiddenReason = if (line == null && status == LiveCaptionsStatus.Listening) {
         CaptionTimeline.hiddenReason(
             snapshot,
             positionMs,
@@ -123,11 +126,35 @@ fun LiveCaptionsOverlay(
     }
     LaunchedEffect(hiddenReason) {
         hiddenReason?.let { reason ->
-            controller.logger.d(CaptionsLogger.Stage.OVERLAY) {
-                "no Persian line at ${positionMs}ms: $reason"
-            }
+            controller.logger.event(
+                CaptionsLogger.Level.INFO,
+                CaptionsLogger.Event.SUBTITLE_HIDDEN,
+                "no Persian line: $reason (${CaptionTimeline.describe(
+                    snapshot,
+                    positionMs,
+                )})",
+            )
         }
     }
+    // the line on screen, logged when it changes to another caption
+    val shownKey = shown?.let {
+        if (it.isFinal) "final #${it.id}" else "draft at ${it.startTimeMs}ms"
+    }
+    LaunchedEffect(shownKey) {
+        if (shown != null && shownKey != null) {
+            controller.logger.event(
+                CaptionsLogger.Level.INFO,
+                CaptionsLogger.Event.SUBTITLE_PUBLISHED,
+                "on screen: $shownKey at player ${positionMs}ms " +
+                    "${controller.logger.text(shown.translatedText)} " +
+                    "(${CaptionTimeline.describe(
+                        snapshot,
+                        positionMs,
+                    )})",
+            )
+        }
+    }
+    val pipeline by controller.pipeline.collectAsStateWithLifecycle()
     BoxWithConstraints(modifier) {
         Column(
             modifier = Modifier
@@ -156,6 +183,16 @@ fun LiveCaptionsOverlay(
                         null
                     },
                     onAction = controller::cancelDownload,
+                )
+            }
+            if (style.showEnglishDebug) {
+                // debug: which stage the captions reached, without needing the log
+                EnglishDebugCaption(
+                    "${status.javaClass.simpleName} · audio ${pipeline.audioMs / 1000}s · " +
+                        "asr ${pipeline.recognizedMs / 1000}s ${pipeline.partials}p " +
+                        "${pipeline.committedWords}w · fa ${pipeline.persian} · " +
+                        "mt ${translatorStatus.javaClass.simpleName} · pos ${positionMs / 1000}s",
+                    prefix = "",
                 )
             }
             if (english != null) {
@@ -232,10 +269,10 @@ private fun translatorStatusText(status: TranslatorStatus): String? = when (stat
 
 /** Debug only: the recognized English text, small and left-to-right, above the Persian line. */
 @Composable
-private fun EnglishDebugCaption(text: String) {
+private fun EnglishDebugCaption(text: String, prefix: String = "EN: ") {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(
-            text = "EN: $text",
+            text = "$prefix$text",
             modifier = Modifier
                 .background(
                     Color.Black.copy(alpha = 0.5f),
