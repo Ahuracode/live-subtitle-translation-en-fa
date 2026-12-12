@@ -1,8 +1,11 @@
 package dev.anilbeesetti.nextplayer.feature.player.ui
 
+import dev.anilbeesetti.nextplayer.core.livecaptions.CaptionSnapshot
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.CaptionLanguage
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SegmentStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.SubtitleSegment
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -125,6 +128,116 @@ class LiveCaptionsOverlayTest {
                     isFinal = true,
                 ),
             )?.pending,
+        )
+    }
+
+    @Test
+    fun aStatusLineShowsThatCaptionsAreWorkingBeforeTheFirstPersianLine() {
+        val listening = LiveCaptionsStatus.Listening
+        val ready = TranslatorStatus.Ready("marian-onnx/cpu")
+        val empty = CaptionSnapshot()
+        // the recognizer is ready, the translator still loads
+        assertEquals(
+            CaptionHint.LOADING_TRANSLATOR,
+            captionHint(
+                listening,
+                TranslatorStatus.Loading,
+                empty,
+                isPlaying = true,
+                lineShown = false,
+            ),
+        )
+        // all ready and playing, nothing recognized yet
+        assertEquals(
+            CaptionHint.LISTENING,
+            captionHint(
+                listening,
+                ready,
+                empty,
+                isPlaying = true,
+                lineShown = false,
+            ),
+        )
+        // English recognized, its translation not there yet: still "listening"
+        val english = CaptionSnapshot(
+            finals = listOf(
+                segment(
+                    "Hello.",
+                    status = SegmentStatus.TRANSLATING,
+                ),
+            ),
+        )
+        assertEquals(
+            CaptionHint.LISTENING,
+            captionHint(
+                listening,
+                ready,
+                english,
+                isPlaying = true,
+                lineShown = false,
+            ),
+        )
+    }
+
+    @Test
+    fun noStatusLineOnceCaptionsCameOrWhenAnotherChipExplainsTheState() {
+        val listening = LiveCaptionsStatus.Listening
+        val ready = TranslatorStatus.Ready("marian-onnx/cpu")
+        val persian = CaptionSnapshot(
+            finals = listOf(
+                segment(
+                    "Hello.",
+                    "سلام.",
+                ),
+            ),
+        )
+        // a Persian line came already: pauses between sentences stay empty
+        assertNull(
+            captionHint(
+                listening,
+                ready,
+                persian,
+                isPlaying = true,
+                lineShown = false,
+            ),
+        )
+        assertNull(
+            captionHint(
+                listening,
+                ready,
+                CaptionSnapshot(),
+                isPlaying = true,
+                lineShown = true,
+            ),
+        )
+        // paused
+        assertNull(
+            captionHint(
+                listening,
+                ready,
+                CaptionSnapshot(),
+                isPlaying = false,
+                lineShown = false,
+            ),
+        )
+        // loading, errors and a broken translator have their own chips
+        assertNull(
+            captionHint(
+                LiveCaptionsStatus.Loading,
+                ready,
+                CaptionSnapshot(),
+                isPlaying = true,
+                lineShown = false,
+            ),
+        )
+        assertNull(
+            captionHint(
+                listening,
+                TranslatorStatus.LoadFailed("x"),
+                CaptionSnapshot(),
+                isPlaying = true,
+                lineShown = false,
+            ),
         )
     }
 }

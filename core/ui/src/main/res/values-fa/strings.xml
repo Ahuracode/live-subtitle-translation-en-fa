@@ -390,6 +390,8 @@
     <string name="live_captions_not_now">فعلاً نه</string>
     <string name="live_captions_downloading">در حال دانلود مدل‌های زیرنویس… ‎%1$d٪</string>
     <string name="live_captions_loading">در حال آماده‌سازی زیرنویس زنده…</string>
+    <string name="live_captions_loading_translator">در حال بارگذاری مدل ترجمه…</string>
+    <string name="live_captions_hint_listening">در حال گوش دادن…</string>
     <string name="live_captions_listening">زیرنویس زنده روشن است</string>
     <string name="live_captions_error_unsupported">زیرنویس زنده روی این دستگاه یا این نسخه در دسترس نیست</string>
     <string name="live_captions_error_download">دانلود مدل ناموفق بود. اتصال را بررسی و دوباره تلاش کنید.</string>

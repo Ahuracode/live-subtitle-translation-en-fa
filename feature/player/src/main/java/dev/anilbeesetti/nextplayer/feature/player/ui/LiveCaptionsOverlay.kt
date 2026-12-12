@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import dev.anilbeesetti.nextplayer.core.livecaptions.CaptionSnapshot
 import dev.anilbeesetti.nextplayer.core.livecaptions.CaptionTimeline
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelCatalog
@@ -84,9 +86,11 @@ fun LiveCaptionsOverlay(
     val status by controller.status.collectAsStateWithLifecycle()
     val translatorStatus by controller.translatorStatus.collectAsStateWithLifecycle()
     var positionMs by remember { mutableLongStateOf(player.currentPosition) }
+    var isPlaying by remember { mutableStateOf(player.isPlaying) }
     LaunchedEffect(player) {
         while (true) {
             positionMs = player.currentPosition
+            isPlaying = player.isPlaying
             delay(if (player.isPlaying) 80 else 250)
         }
     }
@@ -203,6 +207,23 @@ fun LiveCaptionsOverlay(
             if (english != null) {
                 EnglishDebugCaption(english)
             }
+            when (
+                captionHint(
+                    status,
+                    translatorStatus,
+                    snapshot,
+                    isPlaying,
+                    lineShown = line != null,
+                )
+            ) {
+                CaptionHint.LOADING_TRANSLATOR ->
+                    StatusChip(text = stringResource(R.string.live_captions_loading_translator))
+
+                CaptionHint.LISTENING ->
+                    StatusChip(text = stringResource(R.string.live_captions_hint_listening))
+
+                null -> Unit
+            }
             if (line != null) {
                 PersianCaption(
                     line,
@@ -210,6 +231,43 @@ fun LiveCaptionsOverlay(
                 )
             }
         }
+    }
+}
+
+/** A status line shown in place of a caption, so the user sees the captions are working. */
+internal enum class CaptionHint {
+    /** Speech is being recognized, but the translation model is still loading. */
+    LOADING_TRANSLATOR,
+
+    /** Everything is ready and playing, but nothing was recognized yet in this stream. */
+    LISTENING,
+}
+
+/**
+ * Which [CaptionHint] to show, or null. Before, the screen stayed empty from the moment the
+ * recognizer was ready until the first Persian line (the translator loading, the first sentence
+ * being recognized and translated: several seconds, much longer on a slow phone), which looked
+ * exactly like captions that do not work. Only shown while no caption at all exists yet: normal
+ * pauses between sentences stay empty. Errors and loading of the recognizer have their own chips.
+ */
+internal fun captionHint(
+    status: LiveCaptionsStatus,
+    translatorStatus: TranslatorStatus,
+    snapshot: CaptionSnapshot,
+    isPlaying: Boolean,
+    lineShown: Boolean,
+): CaptionHint? {
+    if (lineShown || status != LiveCaptionsStatus.Listening) return null
+    return when (translatorStatus) {
+        TranslatorStatus.Idle, TranslatorStatus.Loading -> CaptionHint.LOADING_TRANSLATOR
+
+        is TranslatorStatus.Ready -> CaptionHint.LISTENING.takeIf {
+            isPlaying && snapshot.finals.none { f -> f.persianText != null } &&
+                snapshot.draft?.persianText == null
+        }
+
+        // their own error chips
+        is TranslatorStatus.LoadFailed, is TranslatorStatus.Failing -> null
     }
 }
 

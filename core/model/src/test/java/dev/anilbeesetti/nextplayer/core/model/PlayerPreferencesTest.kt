@@ -34,4 +34,23 @@ class PlayerPreferencesTest {
             restored,
         )
     }
+
+    @Test
+    fun `live captions are on by default, also for preferences saved before the update`() {
+        assertTrue(PlayerPreferences().liveCaptionsEnabled)
+        // the app's serializer (PlayerPreferencesSerializer) uses Json defaults: no encodeDefaults
+        val saved = Json.encodeToString(value = PlayerPreferences(autoplay = false))
+        assertFalse(saved.contains("liveCaptionsEnabled"))
+        assertTrue(
+            Json.decodeFromString<PlayerPreferences>(
+                """{"autoplay":false,"liveCaptionsTextSize":22}""",
+            ).liveCaptionsEnabled,
+        )
+    }
+
+    @Test
+    fun `turning live captions off is remembered`() {
+        val saved = Json.encodeToString(value = PlayerPreferences(liveCaptionsEnabled = false))
+        assertFalse(Json.decodeFromString<PlayerPreferences>(saved).liveCaptionsEnabled)
+    }
 }

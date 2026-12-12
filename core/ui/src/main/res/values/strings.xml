@@ -635,6 +635,8 @@
     <string name="live_captions_not_now">Not now</string>
     <string name="live_captions_downloading">Downloading caption models… %1$d%%</string>
     <string name="live_captions_loading">Loading live captions…</string>
+    <string name="live_captions_loading_translator">Loading the translation model…</string>
+    <string name="live_captions_hint_listening">Listening…</string>
     <string name="live_captions_listening">Live captions on</string>
     <string name="live_captions_error_unsupported">Live captions are not available on this device or build</string>
     <string name="live_captions_error_download">Model download failed. Check the connection and try again.</string>

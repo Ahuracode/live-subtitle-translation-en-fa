@@ -64,8 +64,12 @@ data class PlayerPreferences(
     val subtitleOffsetY: Float = 0f,
 
     // Live captions (offline speech recognition + English to Persian translation). Only the
-    // Persian translation is ever shown; there is no option to show the English text.
-    val liveCaptionsEnabled: Boolean = false,
+    // Persian translation is ever shown (the English text only with the debug option below).
+    // On by default: live captions are what this app is for, and the first screen makes the user
+    // download their models; with this off nothing showed until the player menu switch was found.
+    // Stored preferences omit default values (Json encodeDefaults = false), so installs that never
+    // turned captions on explicitly get the new default after the update.
+    val liveCaptionsEnabled: Boolean = true,
     val liveCaptionsTextSize: Int = DEFAULT_LIVE_CAPTIONS_TEXT_SIZE,
     val liveCaptionsTextColor: Int = DEFAULT_LIVE_CAPTIONS_TEXT_COLOR,
     val liveCaptionsBackground: Boolean = true,
