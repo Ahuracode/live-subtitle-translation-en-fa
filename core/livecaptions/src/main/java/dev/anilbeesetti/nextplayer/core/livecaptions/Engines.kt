@@ -215,6 +215,11 @@ data class LiveCaptionsConfig(
     val speculativeMinWords: Int = 3,
     /** A draft is translated only after its words stayed unchanged this long (debounce). */
     val speculativeDebounceMs: Long = 250,
+    /**
+     * ... or once its first untranslated version waited this long, even if its words keep
+     * changing (continuous speech), so the debounce can never starve the drafts.
+     */
+    val speculativeMaxWaitMs: Long = 700,
     /** How often the per-stage counters ([PipelineStats]) are logged while audio flows. */
     val statsIntervalMs: Long = 10_000,
 )

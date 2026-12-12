@@ -726,6 +726,12 @@ class LiveCaptionsEngine(
         val text: String,
         val words: Int,
         val requestedAtNs: Long,
+        /**
+         * When the oldest request this one replaced (none of them translated yet) was made: a
+         * draft that keeps changing faster than the debounce is still translated after
+         * [LiveCaptionsConfig.speculativeMaxWaitMs].
+         */
+        val firstRequestedAtNs: Long = requestedAtNs,
     )
 
     /** The newest finished speculative translation (from the translation thread). */
@@ -757,6 +763,7 @@ class LiveCaptionsEngine(
         ).ifEmpty { return }
         if (text == lastSpeculativeText) return
         lastSpeculativeText = text
+        val now = System.nanoTime()
         speculativeRequest.set(
             SpeculativeRequest(
                 seq = speculativeSeq.incrementAndGet(),
@@ -764,7 +771,9 @@ class LiveCaptionsEngine(
                 startMs = words.first().startMs,
                 text = text,
                 words = words.size,
-                requestedAtNs = System.nanoTime(),
+                requestedAtNs = now,
+                // an untranslated request replaced by this one: keep its age for the max wait
+                firstRequestedAtNs = speculativeRequest.get()?.firstRequestedAtNs ?: now,
             ),
         )
     }
@@ -850,7 +859,10 @@ class LiveCaptionsEngine(
                 val waitMs = if (request == null) {
                     IDLE_POLL_MS
                 } else {
-                    (config.speculativeDebounceMs - ageMs(request.requestedAtNs)).coerceAtLeast(0)
+                    minOf(
+                        config.speculativeDebounceMs - ageMs(request.requestedAtNs),
+                        config.speculativeMaxWaitMs - ageMs(request.firstRequestedAtNs),
+                    ).coerceAtLeast(0)
                 }
                 val queued = try {
                     translationQueue.pollFirst(
@@ -867,8 +879,15 @@ class LiveCaptionsEngine(
                     )
                     continue
                 }
+                // Debounced, but never starved: while the speaker goes on, the settled words change
+                // with nearly every recognizer step (faster than the debounce when the recognizer
+                // catches up after a slow step), and without the max wait no draft was translated
+                // until the next pause: the Persian-only screen stayed empty during speech.
                 if (request == null ||
-                    ageMs(request.requestedAtNs) < config.speculativeDebounceMs
+                    (
+                        ageMs(request.requestedAtNs) < config.speculativeDebounceMs &&
+                            ageMs(request.firstRequestedAtNs) < config.speculativeMaxWaitMs
+                        )
                 ) {
                     continue
                 }
