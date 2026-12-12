@@ -15,9 +15,10 @@ mkdir -p "$OUT_DIR"
 mapfile -t main_src < <(find "$here/src/main/java" -name '*.kt' \
   ! -name LiveCaptionsAudioTap.kt ! -name LiveCaptionsController.kt ! -name LiveCaptionsModule.kt)
 "$KOTLINC" -jvm-target 17 -cp "$cp_jars" -d "$OUT_DIR/main.jar" "${main_src[@]}"
-mapfile -t test_src < <(find "$here/src/test/java" -name '*.kt')
+# AudioTapPipelineTest drives the Media3 audio tap, which needs the Android classpath (Gradle only)
+mapfile -t test_src < <(find "$here/src/test/java" -name '*.kt' ! -name AudioTapPipelineTest.kt)
 "$KOTLINC" -jvm-target 17 -cp "$cp_jars:$OUT_DIR/main.jar" -d "$OUT_DIR/test.jar" "${test_src[@]}"
-classes=$(cd "$here/src/test/java" && find . -name '*Test.kt' | sed 's|^\./||; s|\.kt$||; s|/|.|g' | sort)
+classes=$(cd "$here/src/test/java" && find . -name '*Test.kt' ! -name AudioTapPipelineTest.kt | sed 's|^\./||; s|\.kt$||; s|/|.|g' | sort)
 kotlin_lib="$(dirname "$(dirname "$KOTLINC")")/lib/kotlin-stdlib.jar"
 props=()
 [ -n "${NATIVE_DIR:-}" ] && props+=("-Dlivecaptions.native.dir=$NATIVE_DIR")

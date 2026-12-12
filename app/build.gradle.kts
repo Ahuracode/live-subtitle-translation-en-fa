@@ -29,8 +29,8 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         applicationId = "dev.anilbeesetti.nextplayer"
-        versionCode = 78
-        versionName = "0.21.0"
+        versionCode = 82
+        versionName = "0.21.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         buildConfigField(
@@ -55,6 +55,19 @@ android {
         targetCompatibility = JavaVersion.toVersion(libs.versions.android.jvm.get().toInt())
     }
 
+    // Release keystore (alias livesub) comes from the environment, e.g. the CI secrets
+    // KEYSTORE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD; it is never stored in the repository.
+    val releaseKeystore = providers.environmentVariable("RELEASE_KEYSTORE_FILE").orNull
+        ?.takeIf { it.isNotBlank() && file(it).exists() }
+    if (releaseKeystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true
@@ -63,10 +76,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // CI has no release keystore: -PreleaseSigning=debug produces an installable
-            // release APK signed with the shared debug key (same key as debug builds).
+            // Signed with the release key when RELEASE_KEYSTORE_FILE is set; -PreleaseSigning=debug
+            // instead produces an installable release APK signed with the shared debug key.
             if (providers.gradleProperty("releaseSigning").orNull == "debug") {
                 signingConfig = signingConfigs.getByName("debug")
+            } else if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
 

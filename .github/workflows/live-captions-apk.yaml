@@ -58,9 +58,28 @@ jobs:
           ls -la core/livecaptions/native/out/*
 
       - name: Build release APK (R8 + resource shrinking, arm64-v8a only)
-        # No release keystore exists in CI, so the release variant is signed with the shared
-        # debug key: the APK installs, but it is not a Play Store signing identity.
-        run: ./gradlew assembleRelease -PreleaseSigning=debug --stacktrace
+        # Signed with the release key (alias livesub) from the repository secrets. Without the
+        # secrets (forks) branch builds fall back to the shared debug key; v* tags never do.
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ]; then
+            export RELEASE_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RELEASE_KEYSTORE_FILE"
+            ./gradlew assembleRelease --stacktrace
+            rm -f "$RELEASE_KEYSTORE_FILE"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::Release keystore secrets are missing: a v* release must be signed with livesub"
+            exit 1
+          else
+            echo "::warning::No release keystore secrets: signing with the debug key"
+            ./gradlew assembleRelease -PreleaseSigning=debug --stacktrace
+          fi
 
       # must pass: a failing test blocks the upload and the release
       - name: Live captions unit tests
@@ -108,6 +127,22 @@ jobs:
             echo "Verified: single arm64-v8a release APK, native engine present, no models bundled"
           fi
 
+          # Release builds must carry the livesub certificate.
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          signer="$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          echo "Signer SHA-256: $signer"
+          livesub=9c0fb407f7ee7b2e1e5cd884a304b53cf08c47617a5ff6842a52b4d20c8e82d4
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "$signer" != "$livesub" ]; then
+            echo "::error::Release APK is not signed with the livesub key"
+            exit 1
+          fi
+
+          # Asset name: app-arm64-v8a-release-<versionName>.apk
+          version_name="$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
+          [ -n "$version_name" ] || { echo "::error::versionName not found"; exit 1; }
+          mv "$apk" "app/build/outputs/apk/release/app-arm64-v8a-release-$version_name.apk"
+          ls -la app/build/outputs/apk/release/
+
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
@@ -145,7 +180,7 @@ jobs:
             زیرنویس زنده‌ی انگلیسی به فارسی (Live subtitle translation, English to Persian).
             فقط arm64-v8a؛ APK یونیورسال ساخته نمی‌شود. نسخه‌ی release با R8 و حذف منابع بلااستفاده.
             مدل‌های ASR و ترجمه داخل APK نیستند و در اولین استفاده دانلود می‌شوند.
-            امضا: کلید debug (نصب‌شدنی، ولی نه برای انتشار در Play).
+            امضا: کلید انتشار livesub.
 
   host-model-tests:
     # Runs the live captions tests against the real models on the host JVM: tokenizer and
