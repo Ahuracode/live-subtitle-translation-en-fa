@@ -20,6 +20,9 @@ class PipelineStats {
     val streams = AtomicInteger()
     val resyncs = AtomicInteger()
 
+    /** Pipeline flushes that continued the current stream (no seek): nothing was reset. */
+    val continuedStreams = AtomicInteger()
+
     /** 16 kHz samples pushed to the recognizer, and recognizer sessions opened. */
     val asrSamples = AtomicLong()
     val sessions = AtomicInteger()

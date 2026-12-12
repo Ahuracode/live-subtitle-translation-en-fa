@@ -109,6 +109,21 @@ class LiveCaptionsEngine(
      * generation last (a result stamped with the new generation always sees the new epoch).
      */
     override fun onStreamStart(positionUs: Long) {
+        // Media3 also flushes its audio processors without a seek: a playback speed change, an
+        // audio timestamp gap it corrects, re-applying parameters after a drain. When the new
+        // stream starts where the current one ends, it is the same audio: keep the recognizer
+        // session, the sentence in progress and the pending translations (a new generation
+        // would drop all of them, and frequent flushes would leave the screen without Persian).
+        if (hasStream && positionUs >= 0 &&
+            abs(positionUs / 1000 - newestAudioMs()) <= RESYNC_THRESHOLD_MS
+        ) {
+            stats.continuedStreams.incrementAndGet()
+            endedEpoch.set(-1)
+            logger.d(Stage.AUDIO) {
+                "stream continues at ${positionUs / 1000}ms (newest ${newestAudioMs()}ms)"
+            }
+            return
+        }
         hasStream = true
         stats.streams.incrementAndGet()
         // C.TIME_UNSET is Long.MIN_VALUE + 1: unknown start, assume 0
@@ -1144,7 +1159,8 @@ class LiveCaptionsEngine(
             Level.INFO,
             Event.AUDIO_PCM_RECEIVED,
             "audio ${now.audioMs}ms (+${now.audioMs - before.audioMs}ms) " +
-                "streams=${stats.streams.get()} resyncs=${stats.resyncs.get()} " +
+                "streams=${stats.streams.get()} continued=${stats.continuedStreams.get()} " +
+                "resyncs=${stats.resyncs.get()} " +
                 (
                     level?.let {
                         "level peak=${it.peakDb}dBFS rms=${it.rmsDb}dBFS"

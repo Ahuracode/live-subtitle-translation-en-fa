@@ -5,72 +5,39 @@ import java.nio.ByteOrder
 
 /** Converts interleaved PCM (16-bit or float) to normalized mono float in [-1, 1]. */
 object PcmConverter {
-    private const val CENTER = 1.414f // +3 dB: dialogue lives in the center channel
-    private const val FRONT = 1f
-    private const val SURROUND = 0.707f // -3 dB
-    private const val LFE = 0f // no speech in the subwoofer channel
+    /**
+     * Surround mixes carry dialogue in the center channel; music and effects in the others.
+     * The recognizer only needs the dialogue, so the center gets most of the weight. (The old
+     * ITU-style downmix, normalized over every channel, left a center-only voice at 0.29 of its
+     * level in 5.1, -10.7 dB: quiet film dialogue then reached the recognizer's voice detector at
+     * -35 to -45 dBFS, buried under the music of the other channels.)
+     */
+    private const val DIALOGUE_CENTER = 0.7f
+    private const val DIALOGUE_FRONT = 0.15f
 
     /**
      * Mono downmix weight per channel, in the channel order Android / Media3 use for PCM
-     * (WAVE order: FL, FR, FC, LFE, BL, BR, SL, SR), using the usual ITU-style coefficients:
-     * fronts 1, center +3 dB, surrounds -3 dB, LFE dropped. Layouts with no standard meaning
-     * (mono, stereo, unusual counts) average all channels equally. The weights are normalized to
-     * sum to 1, so a signal present in every channel keeps its level.
+     * (WAVE order: FL, FR, FC, LFE, BL, BR, SL, SR). Layouts with a center channel (3, 5, 6, 7 or
+     * 8 channels) take the dialogue from the center plus a little of the fronts (a voice in the
+     * center comes through at -3 dB; LFE and surrounds, which carry no dialogue, are dropped).
+     * Quad takes the fronts. Mono, stereo and unusual counts average all channels. The weights
+     * sum to 1, so the mix never clips.
      */
     fun downmixWeights(channels: Int): FloatArray {
         val raw = when (channels) {
-            3 -> floatArrayOf(
-                FRONT,
-                FRONT,
-                CENTER,
-            )
+            // FL FR FC, then LFE and surrounds (or BL BR for 5 channels) at 0
+            3, 5, 6, 7, 8 -> FloatArray(channels).also {
+                it[0] = DIALOGUE_FRONT
+                it[1] = DIALOGUE_FRONT
+                it[2] = DIALOGUE_CENTER
+            }
 
+            // quad: FL FR BL BR
             4 -> floatArrayOf(
-                FRONT,
-                FRONT,
-                SURROUND,
-                SURROUND,
-            )
-
-            // quad
-            5 -> floatArrayOf(
-                FRONT,
-                FRONT,
-                CENTER,
-                SURROUND,
-                SURROUND,
-            )
-
-            6 -> floatArrayOf(
-                FRONT,
-                FRONT,
-                CENTER,
-                LFE,
-                SURROUND,
-                SURROUND,
-            )
-
-            // 5.1
-            7 -> floatArrayOf(
-                FRONT,
-                FRONT,
-                CENTER,
-                LFE,
-                SURROUND,
-                SURROUND,
-                SURROUND,
-            )
-
-            // 6.1
-            8 -> floatArrayOf(
-                FRONT,
-                FRONT,
-                CENTER,
-                LFE,
-                SURROUND,
-                SURROUND,
-                SURROUND,
-                SURROUND,
+                1f,
+                1f,
+                0f,
+                0f,
             )
 
             else -> FloatArray(channels.coerceAtLeast(1)) { 1f }
