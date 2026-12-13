@@ -109,7 +109,8 @@ jobs:
           fi
 
           contents="$(unzip -Z1 "$apk")"
-          for lib in liblivecaptions_asr.so libsherpa-onnx-jni.so libMNN.so libsherpa-mnn-c-api.so liblivecaptions_vox.so; do
+          # sherpa-onnx (Zipformer) is left out of the APK unless -Plivecaptions.sherpa=true
+          for lib in liblivecaptions_asr.so libMNN.so libsherpa-mnn-c-api.so liblivecaptions_vox.so; do
             if ! grep -Fxq "lib/arm64-v8a/$lib" <<< "$contents"; then
               echo "::error::APK is missing lib/arm64-v8a/$lib"
               exit 1
