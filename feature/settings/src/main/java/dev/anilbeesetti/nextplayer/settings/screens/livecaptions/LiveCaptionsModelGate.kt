@@ -105,6 +105,7 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
     }
     var confirmDownload by rememberSaveable { mutableStateOf(false) }
     var editMirror by rememberSaveable { mutableStateOf(false) }
+    var editHfToken by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var importFailed by remember { mutableStateOf<String?>(null) }
     fun size(bytes: Long) = Formatter.formatShortFileSize(
@@ -270,6 +271,19 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
                 ) {
                     Text(stringResource(R.string.live_captions_setup_import))
                 }
+                // VoxNexus straight from Hugging Face (gated) while the release cannot be reached
+                TextButton(onClick = { editHfToken = true }) {
+                    Text(
+                        stringResource(R.string.live_captions_hf_token) + ": " +
+                            stringResource(
+                                if (preferences.liveCaptionsHuggingFaceToken.isBlank()) {
+                                    R.string.live_captions_hf_token_none
+                                } else {
+                                    R.string.live_captions_hf_token_set
+                                },
+                            ),
+                    )
+                }
                 TextButton(onClick = { editMirror = true }) {
                     Text(
                         stringResource(R.string.live_captions_mirror) + ": " +
@@ -304,6 +318,43 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
             dismissButton = {
                 TextButton(onClick = { confirmDownload = false }) {
                     Text(stringResource(R.string.live_captions_not_now))
+                }
+            },
+        )
+    }
+    if (editHfToken) {
+        var token by rememberSaveable { mutableStateOf(preferences.liveCaptionsHuggingFaceToken) }
+        AlertDialog(
+            onDismissRequest = { editHfToken = false },
+            title = { Text(stringResource(R.string.live_captions_hf_token)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.live_captions_hf_token_desc))
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = token.isBlank() || token.trim().startsWith("hf_"),
+                    onClick = {
+                        editHfToken = false
+                        scope.launch {
+                            preferencesRepository.updatePlayerPreferences {
+                                it.copy(liveCaptionsHuggingFaceToken = token.trim())
+                            }
+                        }
+                    },
+                ) { Text(stringResource(R.string.live_captions_setup_continue)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editHfToken = false }) {
+                    Text(stringResource(R.string.live_captions_close))
                 }
             },
         )
