@@ -61,9 +61,11 @@ import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsTuning
 import dev.anilbeesetti.nextplayer.core.livecaptions.TranslatorBackend
+import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrBackend
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.LiveCaptionsAudioTap
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkUri
 import dev.anilbeesetti.nextplayer.core.media.network.datasource.NextDataSourceFactory
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsAsrEngine
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.LoopMode
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
@@ -1187,6 +1189,7 @@ class PlayerService : MediaSessionService() {
                 .map { prefs ->
                     LiveCaptionsTuning(
                         translatorBackend = prefs.liveCaptionsTranslator.toBackend(),
+                        asrBackend = prefs.liveCaptionsAsrEngine.toAsrBackend(),
                         ct2ModelDir = prefs.liveCaptionsCt2ModelDir,
                         speculativeTranslation = prefs.liveCaptionsSpeculativeTranslation,
                     )
@@ -1850,6 +1853,12 @@ private val REMOTE_SCHEMES = setOf(
 // Vendor MediaCodec decoders can omit both acceleration flags.
 internal fun String.audioDecoderMode(): DecoderMode =
     if (startsWith("ffmpeg")) DecoderMode.FFMPEG else DecoderMode.HARDWARE
+
+private fun LiveCaptionsAsrEngine.toAsrBackend(): AsrBackend = when (this) {
+    LiveCaptionsAsrEngine.AUTO -> AsrBackend.AUTO
+    LiveCaptionsAsrEngine.ZIPFORMER -> AsrBackend.SHERPA_ZIPFORMER
+    LiveCaptionsAsrEngine.TINYASR -> AsrBackend.TINYASR
+}
 
 private fun LiveCaptionsTranslator.toBackend(): TranslatorBackend = when (this) {
     LiveCaptionsTranslator.MARIAN_CPU -> TranslatorBackend.MARIAN_ONNX_CPU

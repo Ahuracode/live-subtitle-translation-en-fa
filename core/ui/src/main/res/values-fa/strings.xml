@@ -378,6 +378,10 @@
     <string name="live_captions_download_message">زیرنویس زنده به مدل‌های آفلاین نیاز دارد (یک‌بار دانلود، در مجموع %1$s):\n• تشخیص گفتار (tinyasr en-fa و VAD): %2$s\n• ترجمهٔ انگلیسی به فارسی (Marian): %3$s\nمدل‌ها روی همین دستگاه ذخیره و از نظر سلامت فایل بررسی می‌شوند.</string>
     <string name="live_captions_speculative">ترجمهٔ پیش‌نویس هنگام صحبت</string>
     <string name="live_captions_speculative_desc">جمله پیش از پایانش ترجمه و به‌صورت پیش‌نویس فارسی نمایش داده می‌شود و ترجمهٔ نهایی جایگزین آن می‌شود. زیرنویس سریع‌تر، مصرف CPU بیشتر.</string>
+    <string name="live_captions_asr_engine">تشخیص گفتار</string>
+    <string name="live_captions_asr_engine_auto">خودکار (Zipformer در صورت امکان، متناسب با این گوشی)</string>
+    <string name="live_captions_asr_engine_zipformer">Zipformer (sherpa-onnx، سریع)</string>
+    <string name="live_captions_asr_engine_tinyasr">tinyasr (قدیمی، کندتر)</string>
     <string name="live_captions_translator">موتور ترجمه</string>
     <string name="live_captions_translator_marian_cpu">Marian (ONNX Runtime، CPU)</string>
     <string name="live_captions_translator_marian_nnapi">Marian (ONNX Runtime، NNAPI با بازگشت به CPU)</string>

@@ -16,6 +16,9 @@ internal object TinyAsrNative {
 
     @JvmStatic external fun nativePinToBigCores(): Int
 
+    /** Pins the calling thread to the little cores; 0 when there are none (nothing changed). */
+    @JvmStatic external fun nativePinToLittleCores(): Int
+
     /** The cores [nativePinToBigCores] would pick for these cpu_capacity values (for tests). */
     @JvmStatic external fun nativeSelectCores(capacities: IntArray): BooleanArray
 

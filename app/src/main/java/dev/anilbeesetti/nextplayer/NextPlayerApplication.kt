@@ -8,6 +8,7 @@ import dev.anilbeesetti.nextplayer.core.common.Logger
 import dev.anilbeesetti.nextplayer.core.common.di.DiQualifiers
 import dev.anilbeesetti.nextplayer.core.common.logs.AppLog
 import dev.anilbeesetti.nextplayer.core.data.repository.NetworkConnectionRepository
+import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsMemoryPressure
 import dev.anilbeesetti.nextplayer.core.media.network.keys.SshKeyStore
 import dev.anilbeesetti.nextplayer.logs.AppLifecycleLogger
 import dev.anilbeesetti.nextplayer.logs.DebugContext
@@ -69,6 +70,16 @@ class NextPlayerApplication :
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         AppLifecycleLogger.logTrimMemory(level)
+        // RUNNING_LOW / RUNNING_CRITICAL arrive while playing (the Galaxy A31 sent
+        // RUNNING_CRITICAL every few seconds): drop caches that can be rebuilt, never the models
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= TRIM_MEMORY_MODERATE
+        ) {
+            val critical = level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_MODERATE
+            runCatching { imageLoader.memoryCache?.clear() }
+            // only a controller that exists already (never created here)
+            runCatching { LiveCaptionsMemoryPressure.onTrimMemory(critical) }
+        }
     }
 
     override fun onLowMemory() {

@@ -320,8 +320,12 @@ class NoCaptionsRegressionTest {
                 { SentenceTranslator { "fa:$it" } },
             ),
             subtitles,
-            // every final counts as stale: only its draft translation can be shown
-            config.copy(translationStaleMs = -1),
+            // every final counts as stale: only its draft translation can be shown (and no
+            // exception for the newest final of a burst)
+            config.copy(
+                translationStaleMs = -1,
+                translateNewestOfBurst = false,
+            ),
         )
         engine.start()
         waitFor { engine.isReady }
@@ -336,7 +340,12 @@ class NoCaptionsRegressionTest {
             2.4,
             3.0,
         )
-        waitFor { engine.metrics.finalsStale.get() == 1 }
+        // The stale counter is incremented before the segment is marked: wait for the status
+        // too (asserting right after the counter was flaky).
+        waitFor {
+            engine.metrics.finalsStale.get() == 1 &&
+                subtitles.current().finals.singleOrNull()?.status == SegmentStatus.DONE
+        }
         val final = subtitles.current().finals.single()
         // markTranslationUnavailable: a final with usable draft Persian stays DONE (shown)
         assertEquals(

@@ -7,14 +7,14 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
 import dev.anilbeesetti.nextplayer.core.common.logs.AppLog
+import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrBackend
+import dev.anilbeesetti.nextplayer.core.livecaptions.asr.DeviceProfile
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.CaptionsAudioSink
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelManager
 import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
 import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Stage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
-import java.io.File
-import java.io.FileNotFoundException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +27,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
+import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * Host of the live captions feature, shared (one instance per process) by the playback service,
@@ -40,6 +42,10 @@ import org.koin.core.annotation.Single
  */
 @Single
 class LiveCaptionsController(context: Context) {
+    init {
+        LiveCaptionsMemoryPressure.controller = java.lang.ref.WeakReference(this)
+    }
+
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val modelManager = ModelManager(
@@ -222,6 +228,12 @@ class LiveCaptionsController(context: Context) {
         appendLine("Status: ${status.value}")
         appendLine("Translator status: ${translatorStatus.value}")
         appendLine("Translator backend: ${tuning.translatorBackend}")
+        appendLine("Speech recognizer: ${tuning.asrBackend}")
+        appendLine(
+            "Zipformer library (libsherpa-onnx-jni): " +
+                if (NativeLibraries.loadSherpa()) "loaded" else "unavailable: ${NativeLibraries.sherpaError?.message}",
+        )
+        appendLine("Device profile: ${DeviceProfile.read()}")
         appendLine("Speculative translation: ${tuning.speculativeTranslation}")
         appendLine("CT2 model dir set: ${tuning.ct2ModelDir.isNotBlank()}")
         appendLine("Model mirror set: ${modelManager.mirrorBaseUrl != null}")
@@ -417,6 +429,20 @@ class LiveCaptionsController(context: Context) {
             stop(LiveCaptionsStatus.Loading)
             startIfPossible()
         }
+    }
+
+    /**
+     * The system is short of memory (onTrimMemory RUNNING_LOW / RUNNING_CRITICAL, as the
+     * Galaxy A31 reported every few seconds): drop what can be rebuilt. The running engine keeps
+     * its models (reloading them would cost more memory at once and stop the captions).
+     */
+    fun onTrimMemory(critical: Boolean) {
+        val e = engine
+        val released = e?.releaseCaches(critical) ?: subtitles.trimHistory(LiveCaptionsEngine.keepFinals(critical))
+        logger.i(
+            Stage.APP,
+            "memory ${if (critical) "critical" else "low"}: released $released caption entries",
+        )
     }
 
     /** The user agreed to download the missing models (sizes were shown). */
@@ -666,6 +692,7 @@ class LiveCaptionsController(context: Context) {
         }
         val config = LiveCaptionsConfig(
             translatorBackend = tuning.translatorBackend,
+            asrBackend = tuning.asrBackend,
             ct2ModelDir = tuning.ct2ModelDir,
             speculativeTranslation = tuning.speculativeTranslation,
         )
@@ -707,7 +734,8 @@ class LiveCaptionsController(context: Context) {
         _pipeline.value = PipelineStats.Snapshot()
         logger.i(
             Stage.APP,
-            "starting captions: translator ${config.translatorBackend}, speculative ${config.speculativeTranslation}",
+            "starting captions: recognizer ${config.asrBackend}, translator ${config.translatorBackend}, " +
+                "speculative ${config.speculativeTranslation}",
         )
         checkModels("engine start")
         setStatus(LiveCaptionsStatus.Loading)
@@ -749,7 +777,22 @@ class LiveCaptionsController(context: Context) {
 /** User settings that change how captions are translated (see [LiveCaptionsController.setTuning]). */
 data class LiveCaptionsTuning(
     val translatorBackend: TranslatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
+    /** Speech recognizer; [AsrBackend.AUTO] lets the device profile decide. */
+    val asrBackend: AsrBackend = AsrBackend.AUTO,
     /** CTranslate2 model directory, for [TranslatorBackend.CTRANSLATE2]. */
     val ct2ModelDir: String = "",
     val speculativeTranslation: Boolean = true,
 )
+
+/**
+ * Forwards the application's onTrimMemory to the live captions controller if one exists, without
+ * creating it (it is created lazily by dependency injection when the player needs it).
+ */
+object LiveCaptionsMemoryPressure {
+    @Volatile
+    internal var controller: java.lang.ref.WeakReference<LiveCaptionsController>? = null
+
+    fun onTrimMemory(critical: Boolean) {
+        controller?.get()?.onTrimMemory(critical)
+    }
+}

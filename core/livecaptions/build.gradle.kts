@@ -47,6 +47,38 @@ tasks.named("preBuild") { dependsOn(checkLiveCaptionsNativeLibs) }
 // CMake is set up only when the libraries are there; otherwise the check above stops the build
 val configureNative = buildNative && missingNativeLibs.isEmpty()
 
+// The faster streaming recognizers (prebuilt, pinned by SHA-256, fetched by
+// native/fetch-prebuilt-asr.sh into native/prebuilt/): sherpa-onnx (Zipformer-20M) and
+// VoxNexus-sherpa-mnn (VoxNexus-ASR-en-24M, MNN). Only runtimes: no model weights are packaged.
+// A native build needs them unless -Plivecaptions.fastasr=false (then tinyasr only).
+val prebuiltDir = layout.projectDirectory.dir("native/prebuilt").asFile
+val prebuiltJniLibs = File(prebuiltDir, "jniLibs")
+val voxSdkDir = File(prebuiltDir, "voxnexus")
+val buildFastAsr = buildNative && providers.gradleProperty("livecaptions.fastasr").orNull != "false"
+val requiredPrebuilt = listOf(
+    "jniLibs/arm64-v8a/libsherpa-onnx-jni.so",
+    "jniLibs/arm64-v8a/libMNN.so",
+    "jniLibs/arm64-v8a/libsherpa-mnn-c-api.so",
+    "voxnexus/include/sherpa-mnn/c-api/c-api.h",
+)
+val missingPrebuilt = requiredPrebuilt.filterNot { File(prebuiltDir, it).isFile }
+val checkFastAsrLibs by tasks.registering {
+    description = "Fails with a clear message when the prebuilt recognizer runtimes are missing."
+    val missing = missingPrebuilt.map { "core/livecaptions/native/prebuilt/$it" }
+    val enabled = buildFastAsr
+    doLast {
+        if (enabled && missing.isNotEmpty()) {
+            throw GradleException(
+                "Prebuilt speech recognizer runtimes are missing:\n  " + missing.joinToString("\n  ") +
+                    "\nFetch them with core/livecaptions/native/fetch-prebuilt-asr.sh, or build with " +
+                    "-Plivecaptions.fastasr=false (tinyasr only).",
+            )
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkFastAsrLibs) }
+val configureFastAsr = configureNative && buildFastAsr && missingPrebuilt.isEmpty()
+
 // Optional CTranslate2 translator bridge (off by default): -Plivecaptions.ct2=true together with
 // -Plivecaptions.ct2.dir=<dir with <abi>/include and <abi>/lib of CTranslate2 + SentencePiece>, as
 // built by native/build-ctranslate2-android.sh. Only arm64-v8a is supported; see
@@ -93,6 +125,12 @@ android {
                         ).absolutePath}",
                         "-DANDROID_STL=c++_static",
                     )
+                    if (configureFastAsr) {
+                        arguments += listOf(
+                            "-DVOX_SDK_DIR=${voxSdkDir.absolutePath}",
+                            "-DVOX_LIBS_DIR=${File(prebuiltJniLibs, "arm64-v8a").absolutePath}",
+                        )
+                    }
                     if (buildCt2) {
                         // CT2_DIR depends on the ABI: CMake gets the parent and appends it
                         arguments += listOf(
@@ -113,6 +151,10 @@ android {
                 version = "3.22.1"
             }
         }
+    }
+
+    if (configureFastAsr) {
+        sourceSets["main"].jniLibs.srcDir(prebuiltJniLibs)
     }
 
     compileOptions {

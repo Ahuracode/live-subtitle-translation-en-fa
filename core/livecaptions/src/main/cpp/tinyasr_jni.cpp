@@ -119,6 +119,37 @@ JNIEXPORT jint JNICALL JNI_FN(nativePinToBigCores)(JNIEnv *, jclass) {
 #endif
 }
 
+// Pins the calling thread to the cores selectRecognitionCores does NOT pick (the little cores), so
+// work started from it (the translator's ONNX Runtime threads inherit the affinity) leaves the big
+// cores to the recognizer. Returns how many cores it was pinned to (0: unknown or no little cores;
+// the affinity is then unchanged).
+JNIEXPORT jint JNICALL JNI_FN(nativePinToLittleCores)(JNIEnv *, jclass) {
+#if defined(__linux__) || defined(__ANDROID__)
+    int cap[CPU_SETSIZE];
+    bool selected[CPU_SETSIZE];
+    int n = 0;
+    for (; n < CPU_SETSIZE; n++) {
+        char path[96];
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
+        FILE *f = fopen(path, "r");
+        if (!f) break;
+        if (fscanf(f, "%d", &cap[n]) != 1) cap[n] = 0;
+        fclose(f);
+    }
+    int big = selectRecognitionCores(cap, n, selected);
+    if (big <= 0 || big >= n) return 0;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int i = 0; i < n; i++) {
+        if (!selected[i]) CPU_SET(i, &set);
+    }
+    if (sched_setaffinity(0, sizeof set, &set) != 0) return 0;
+    return n - big;
+#else
+    return 0;
+#endif
+}
+
 // For tests: the selection for the given capacities, as a boolean per core.
 JNIEXPORT jbooleanArray JNICALL JNI_FN(nativeSelectCores)(JNIEnv *env, jclass, jintArray capacities) {
     jsize n = capacities ? env->GetArrayLength(capacities) : 0;

@@ -57,7 +57,9 @@ class RecordedTinyAsrReplayTest {
     /** Fraction of the playback time a Persian line was on screen, and when the first one appeared. */
     private data class Result(val coverage: Double, val firstPersianMs: Long?)
 
-    private fun replay(name: String, config: LiveCaptionsConfig = LiveCaptionsConfig()): Result {
+    private fun replay(name: String, base: LiveCaptionsConfig = LiveCaptionsConfig()): Result {
+        // a recording cannot be restarted: no forced finals (Round7PipelineTest covers them)
+        val config = base.copy(maxUncommittedMs = Long.MAX_VALUE / 1_000)
         val recognizer = Replay(name)
         val subtitles = SubtitleManager()
         val marian = marianDir?.let {

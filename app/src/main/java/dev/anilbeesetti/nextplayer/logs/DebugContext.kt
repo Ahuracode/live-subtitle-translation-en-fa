@@ -112,6 +112,7 @@ object DebugContext {
         }
         val player = preferences.playerPreferences.value
         appendLine("Live captions on: ${player.liveCaptionsEnabled}")
+        appendLine("Speech recognizer: ${player.liveCaptionsAsrEngine}")
         appendLine("Translator: ${player.liveCaptionsTranslator}")
         appendLine("Speculative translation: ${player.liveCaptionsSpeculativeTranslation}")
         appendLine("English debug line: ${player.liveCaptionsShowEnglishDebug}")

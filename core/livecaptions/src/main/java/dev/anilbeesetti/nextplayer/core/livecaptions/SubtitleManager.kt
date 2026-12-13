@@ -160,6 +160,18 @@ class SubtitleManager(private val maxSegments: Int = 400) {
         true
     }
 
+    /**
+     * Forgets all but the newest [keep] final captions (memory pressure); the draft and the
+     * caption on screen (the newest) stay. Returns how many were removed.
+     */
+    fun trimHistory(keep: Int): Int = synchronized(lock) {
+        val remove = finals.size - keep.coerceAtLeast(1)
+        if (remove <= 0) return@synchronized 0
+        finals.subList(0, remove).clear()
+        publish()
+        remove
+    }
+
     fun current(): CaptionSnapshot = _snapshot.value
 
     companion object {

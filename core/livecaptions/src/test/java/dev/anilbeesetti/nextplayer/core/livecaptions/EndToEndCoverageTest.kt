@@ -1,6 +1,7 @@
 package dev.anilbeesetti.nextplayer.core.livecaptions
 
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.PcmConverter
+import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.StreamingResampler
 import java.io.File
 import java.io.RandomAccessFile
@@ -28,6 +29,12 @@ class EndToEndCoverageTest {
     private val modelsDir = System.getProperty("livecaptions.models.dir")?.let(::File)
     private val audioDir = System.getProperty("livecaptions.audio.dir")?.let(::File)
     private val clipFilter = System.getProperty("livecaptions.e2e.clips")?.split(',')
+
+    /** -Dlivecaptions.e2e.engine=AUTO|VOXNEXUS_MNN|SHERPA_ZIPFORMER|TINYASR (default TINYASR). */
+    private val engineUnderTest = dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrBackend.valueOf(
+        System.getProperty("livecaptions.e2e.engine") ?: "TINYASR",
+    )
+    private val threadsUnderTest = System.getProperty("livecaptions.e2e.threads")?.toInt() ?: 0
 
     private class Wav(val rate: Int, val channels: Int, val data: ByteBuffer)
 
@@ -146,14 +153,30 @@ class EndToEndCoverageTest {
                 modelsDir,
                 "marian",
             ),
+            sherpaDir = File(modelsDir, "zipformer-en-20M"),
+            voxNexusDir = File(modelsDir, "voxnexus-en-24M-mnn"),
         )
         val subtitles = SubtitleManager()
+        val config = LiveCaptionsConfig(
+            asrBackend = engineUnderTest,
+            asrThreadsOverride = threadsUnderTest,
+        )
+        val factory = NativeEngineFactory(
+            models,
+            config,
+            { m, t -> println("E2E log: $m ${t?.message ?: ""}") },
+        )
         val engine = LiveCaptionsEngine(
-            NativeEngineFactory(
-                models,
-                LiveCaptionsConfig(),
-            ),
+            factory,
             subtitles,
+            config,
+            logger = CaptionsLogger { level, _, message, _ ->
+                if (level >= CaptionsLogger.Level.INFO && (message.contains("ASR_INITIALIZED") ||
+                        message.contains("forcing a final") || message.contains("METRICS at stop"))
+                ) {
+                    println("E2E ${file.name}: $message")
+                }
+            },
         )
         engine.start()
         val deadline = System.currentTimeMillis() + 60_000
@@ -240,7 +263,7 @@ class EndToEndCoverageTest {
         val results = clips.map { play(it) }
         for (r in results) {
             println(
-                "E2E %-34s %5.1fs speech %5.1fs | Persian on screen during %4.1f%% of the speech, %5.1fs in total | first Persian %s after the first speech | asr rtf %.2f catch-ups %d persian texts %d"
+                "E2E [$engineUnderTest t=$threadsUnderTest] %-34s %5.1fs speech %5.1fs | Persian on screen during %4.1f%% of the speech, %5.1fs in total | first Persian %s after the first speech | asr rtf %.2f catch-ups %d persian texts %d"
                     .format(
                         r.clip,
                         r.seconds,

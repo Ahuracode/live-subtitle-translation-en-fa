@@ -36,6 +36,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.anilbeesetti.nextplayer.core.model.Font
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsAsrEngine
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.R
@@ -342,6 +343,30 @@ private fun SubtitlePreferencesScreenContent(
                     )
                 }
 
+                SubtitlePreferenceDialog.LiveCaptionsAsrEngineDialog -> {
+                    OptionsDialog(
+                        text = stringResource(id = R.string.live_captions_asr_engine),
+                        onDismissClick = {
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                    ) {
+                        items(LiveCaptionsAsrEngine.entries.toTypedArray()) { engine ->
+                            RadioTextButton(
+                                text = stringResource(engine.labelRes()),
+                                selected = engine == state.preferences.liveCaptionsAsrEngine,
+                                onClick = {
+                                    onAction(
+                                        SubtitlePreferencesUiEvent.UpdateLiveCaptionsAsrEngine(
+                                            engine,
+                                        ),
+                                    )
+                                    onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                                },
+                            )
+                        }
+                    }
+                }
+
                 SubtitlePreferenceDialog.LiveCaptionsTranslatorDialog -> {
                     OptionsDialog(
                         text = stringResource(id = R.string.live_captions_translator),
@@ -434,6 +459,12 @@ private val LIVE_CAPTION_COLORS = listOf(
     0xFFA5D6A7.toInt() to R.string.live_captions_color_green,
 )
 
+private fun LiveCaptionsAsrEngine.labelRes(): Int = when (this) {
+    LiveCaptionsAsrEngine.AUTO -> R.string.live_captions_asr_engine_auto
+    LiveCaptionsAsrEngine.ZIPFORMER -> R.string.live_captions_asr_engine_zipformer
+    LiveCaptionsAsrEngine.TINYASR -> R.string.live_captions_asr_engine_tinyasr
+}
+
 private fun LiveCaptionsTranslator.labelRes(): Int = when (this) {
     LiveCaptionsTranslator.MARIAN_CPU -> R.string.live_captions_translator_marian_cpu
     LiveCaptionsTranslator.MARIAN_NNAPI -> R.string.live_captions_translator_marian_nnapi
@@ -513,6 +544,19 @@ private fun LiveCaptionsPreferences(
             isChecked = prefs.liveCaptionsSpeculativeTranslation,
             onClick = {
                 onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsSpeculativeTranslation)
+            },
+        )
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_asr_engine),
+            description = stringResource(prefs.liveCaptionsAsrEngine.labelRes()),
+            icon = NextIcons.Language,
+            enabled = enabled,
+            onClick = {
+                onAction(
+                    SubtitlePreferencesUiEvent.ShowDialog(
+                        SubtitlePreferenceDialog.LiveCaptionsAsrEngineDialog,
+                    ),
+                )
             },
         )
         val translator = prefs.liveCaptionsTranslator

@@ -623,6 +623,10 @@
     <string name="live_captions_download_message">Live captions need offline models (download once, %1$s in total):\n• Speech recognition (tinyasr en-fa, VAD): %2$s\n• English → Persian translation (Marian): %3$s\nThey are stored on this device and checked for integrity.</string>
     <string name="live_captions_speculative">Draft translation while speaking</string>
     <string name="live_captions_speculative_desc">Translate the sentence before it ends and show a Persian draft; the final translation replaces it. Faster captions, more CPU.</string>
+    <string name="live_captions_asr_engine">Speech recognizer</string>
+    <string name="live_captions_asr_engine_auto">Automatic (Zipformer when available, chosen for this phone)</string>
+    <string name="live_captions_asr_engine_zipformer">Zipformer (sherpa-onnx, fast)</string>
+    <string name="live_captions_asr_engine_tinyasr">tinyasr (original, slower)</string>
     <string name="live_captions_translator">Translation engine</string>
     <string name="live_captions_translator_marian_cpu">Marian (ONNX Runtime, CPU)</string>
     <string name="live_captions_translator_marian_nnapi">Marian (ONNX Runtime, NNAPI with CPU fallback)</string>

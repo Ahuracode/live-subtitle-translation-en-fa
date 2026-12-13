@@ -283,7 +283,7 @@ class LiveCaptionsEngine(
                     Event.ASR_INITIALIZED,
                     "recognizer loaded in ${ageMs(
                         started,
-                    )}ms, chunk ${it.chunkMs}ms, language $SOURCE_LANGUAGE",
+                    )}ms, chunk ${it.chunkMs}ms, language $SOURCE_LANGUAGE, engine ${it.label}",
                 )
             }
         } catch (t: Throwable) {
@@ -421,6 +421,27 @@ class LiveCaptionsEngine(
                 readIndex = r.startIndex + r.count
                 logger.positionMs = epochStartMs + readIndex * 1000 / TARGET_SAMPLE_RATE
                 closeSentenceAfterSilence(readIndex)
+                val uncommittedMs = (readIndex - lastCommitIndex) * 1000 / TARGET_SAMPLE_RATE
+                if (session != null && partialWords.isNotEmpty() &&
+                    uncommittedMs > config.maxUncommittedMs
+                ) {
+                    // words keep coming but none is final: make the recognizer finish them
+                    // (a session finish commits everything it heard) and go on just before here
+                    stats.asrForcedFinals.incrementAndGet()
+                    logger.w(
+                        Stage.ASR,
+                        "no final for ${uncommittedMs}ms while ${partialWords.size} words are " +
+                            "pending: forcing a final (session restart)",
+                    )
+                    closeSession(finish = true)
+                    flushSentence()
+                    if (!isCurrentStream()) continue
+                    readIndex = maxOf(
+                        readIndex - overlapSamples,
+                        0L,
+                    )
+                    lastCommitIndex = readIndex + overlapSamples
+                }
             }
         } catch (_: InterruptedException) {
             // close(): stopping, not an error
@@ -451,6 +472,20 @@ class LiveCaptionsEngine(
         }
     }
 
+    /**
+     * Memory pressure (onTrimMemory): forgets old captions. Thread-safe. Returns how many
+     * caption entries were released.
+     */
+    fun releaseCaches(critical: Boolean): Int {
+        val removed = subtitles.trimHistory(keepFinals(critical))
+        logger.w(
+            Stage.APP,
+            "memory ${if (critical) "critical" else "low"}: kept the newest ${keepFinals(critical)} " +
+                "captions, released $removed",
+        )
+        return removed
+    }
+
     /** A new stream (seek, new item): drop everything that belonged to the old one. */
     private fun startStream() {
         closeSession(finish = false)
@@ -461,6 +496,7 @@ class LiveCaptionsEngine(
         partialStable = emptyList()
         isDrained = false
         lastSpeculativeText = null
+        lastCommitIndex = 0L
     }
 
     /**
@@ -468,6 +504,8 @@ class LiveCaptionsEngine(
      * take long): then they are dropped and false is returned.
      */
     private fun pushChecked(buffer: FloatArray, count: Int): Boolean {
+        pushEndIndex = sessionReadEnd + count
+        sessionReadEnd = pushEndIndex
         val pushStarted = System.nanoTime()
         val events = session!!.push(
             buffer,
@@ -488,12 +526,24 @@ class LiveCaptionsEngine(
             SOURCE_LANGUAGE,
         )
         sessionOriginIndex = originIndex
+        sessionReadEnd = originIndex
+        lastCommitIndex = maxOf(
+            lastCommitIndex,
+            originIndex,
+        )
         stats.sessions.incrementAndGet()
         logger.session = ++sessionCount
         logger.d(Stage.ASR) { "session opened at ring index $originIndex" }
     }
 
     private var sessionCount = 0
+
+    /** Ring index of the end of the audio pushed to the current session. */
+    private var sessionReadEnd = 0L
+    private var pushEndIndex = 0L
+
+    /** Ring index of the audio heard when the last word was committed (or a session began). */
+    private var lastCommitIndex = 0L
 
     /** The recognition thread's read position in the ring, for the lag in the stage log. */
     @Volatile private var asrReadIndex = 0L
@@ -557,6 +607,7 @@ class LiveCaptionsEngine(
         for (event in events) {
             when (event) {
                 is AsrEvent.Commit -> {
+                    if (event.words.isNotEmpty()) lastCommitIndex = pushEndIndex
                     stats.asrCommitWords.addAndGet(event.words.size)
                     if (stats.asrCommitWords.get() == event.words.size &&
                         event.words.isNotEmpty()
@@ -784,6 +835,20 @@ class LiveCaptionsEngine(
      */
     private fun requestSpeculativeTranslation(generation: Int) {
         if (!config.speculativeTranslation) return
+        if (isBehind()) {
+            // the recognizer or the translator cannot keep up: a draft would only delay finals
+            if (!speculativePaused) {
+                speculativePaused = true
+                stats.speculativePauses.incrementAndGet()
+                logger.d(Stage.TRANSLATOR) {
+                    "draft translation paused: recognizer ${asrLagMs()}ms behind, " +
+                        "${translationQueue.size} finals waiting"
+                }
+            }
+            speculativeRequest.set(null)
+            return
+        }
+        speculativePaused = false
         val words = stabilizer.pendingWords + partialStable
         if (words.size < config.speculativeMinWords) return
         // tinyasr marks a sentence it expects to continue with "..."
@@ -807,6 +872,15 @@ class LiveCaptionsEngine(
             ),
         )
     }
+
+    private var speculativePaused = false
+
+    private fun asrLagMs(): Long =
+        (ring.writeIndex - asrReadIndex).coerceAtLeast(0) * 1000 / TARGET_SAMPLE_RATE
+
+    /** Drafts wait while the recognizer lags or finals wait for the translator. */
+    private fun isBehind(): Boolean =
+        asrLagMs() > config.speculativePauseLagMs || translationQueue.isNotEmpty()
 
     // ---- translation thread ----
 
@@ -851,6 +925,9 @@ class LiveCaptionsEngine(
     private fun translationLoop() {
         onTranslatorStatus(TranslatorStatus.Loading)
         val loadStarted = System.nanoTime()
+        runCatching { factory.prepareTranslationThread() }
+            .onSuccess { note -> note?.let { logger.i(Stage.TRANSLATOR, it) } }
+            .onFailure { log("translator thread affinity failed", it) }
         val translator = try {
             factory.createTranslator().also {
                 perf("translator ${it.label}")
@@ -991,7 +1068,19 @@ class LiveCaptionsEngine(
             return
         }
         val behindMs = newestAudioMs() - segment.endTimeMs
-        if (behindMs > config.translationStaleMs) {
+        // the newest final of a burst (nothing newer waiting) is translated even when late: it
+        // is shown for a moment and is closest to what is being said; older ones are skipped
+        val newestOfBurst = config.translateNewestOfBurst && translationQueue.isEmpty() &&
+            behindMs <= MAX_NEWEST_BEHIND_MS
+        if (behindMs > config.translationStaleMs && newestOfBurst) {
+            metrics.finalsLateTranslated.incrementAndGet()
+            logger.event(
+                Level.INFO,
+                Event.TRANSLATION_STARTED,
+                "final #${segment.id} is ${behindMs}ms behind the newest audio but the newest " +
+                    "of its burst: translating it anyway",
+            )
+        } else if (behindMs > config.translationStaleMs) {
             metrics.finalsStale.incrementAndGet()
             markTranslationUnavailable(
                 segment,
@@ -1229,7 +1318,8 @@ class LiveCaptionsEngine(
                 "lag=${(ring.writeIndex - asrReadIndex).coerceAtLeast(
                     0,
                 ) * 1000 / TARGET_SAMPLE_RATE}ms " +
-                "catch-ups=${stats.asrCatchUps.get()} " +
+                "catch-ups=${stats.asrCatchUps.get()} forced-finals=${stats.asrForcedFinals.get()} " +
+                "draft-pauses=${stats.speculativePauses.get()} " +
                 "skipped=${stats.asrSkippedSamples.get() * 1000 / TARGET_SAMPLE_RATE}ms",
         )
         logger.event(
@@ -1271,6 +1361,9 @@ class LiveCaptionsEngine(
 
         const val DRAFT_ID = 0L
 
+        /** Captions kept when memory runs low / critical (see [releaseCaches]). */
+        fun keepFinals(critical: Boolean): Int = if (critical) 4 else 32
+
         /** The videos are always English: recognition runs in English only, no language ID. */
         const val SOURCE_LANGUAGE = "en"
         private const val RESYNC_THRESHOLD_MS = 300L
@@ -1280,6 +1373,9 @@ class LiveCaptionsEngine(
         private const val IDLE_POLL_MS = 50L
 
         private const val METRICS_INTERVAL_MS = 30_000L
+
+        /** Beyond this even the newest final of a burst is not translated anymore. */
+        private const val MAX_NEWEST_BEHIND_MS = 90_000L
 
         /** Recognizer output missing for this much audio (20 s) is worth a warning. */
         private const val SILENT_WARNING_SAMPLES = 20L * TARGET_SAMPLE_RATE
@@ -1297,6 +1393,9 @@ class TranslationMetrics {
     val finalsDropped = AtomicInteger()
     val finalsStale = AtomicInteger()
     val finalsReusedDraft = AtomicInteger()
+
+    /** Finals translated although stale, as the newest of a burst (counted in translated too). */
+    val finalsLateTranslated = AtomicInteger()
     val speculativeStarted = AtomicInteger()
     val speculativeCompleted = AtomicInteger()
     private val queueWaitMs = AtomicLong()
@@ -1319,6 +1418,7 @@ class TranslationMetrics {
         return "finals=${finals.get()} translated=${finalsTranslated.get()} " +
             "reused-draft=${finalsReusedDraft.get()} failed=${finalsFailed.get()} " +
             "dropped=${finalsDropped.get()} stale=${finalsStale.get()} " +
+            "late-newest=${finalsLateTranslated.get()} " +
             "final-success=${pct(
                 finalsTranslated.get() + finalsReusedDraft.get(),
                 finals.get(),

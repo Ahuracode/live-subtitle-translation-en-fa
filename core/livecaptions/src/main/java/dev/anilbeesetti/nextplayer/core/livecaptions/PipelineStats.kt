@@ -37,6 +37,12 @@ class PipelineStats {
     val asrSkippedSamples = AtomicLong()
     val asrCatchUps = AtomicInteger()
 
+    /** Sessions finished early because no word became final for maxUncommittedMs. */
+    val asrForcedFinals = AtomicInteger()
+
+    /** Times draft translation was paused because the pipeline was behind. */
+    val speculativePauses = AtomicInteger()
+
     /** Recognizer events. */
     val asrPartials = AtomicInteger()
     val asrCommitWords = AtomicInteger()

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
 import dev.anilbeesetti.nextplayer.core.model.Font
+import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsAsrEngine
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
 import dev.anilbeesetti.nextplayer.core.model.PlayerPreferences
 import dev.anilbeesetti.nextplayer.core.ui.base.MviViewModel
@@ -118,6 +119,10 @@ class SubtitlePreferencesViewModel(
                         liveCaptionsSpeculativeTranslation = !it.liveCaptionsSpeculativeTranslation,
                     )
                 }
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsAsrEngine -> updatePreferences {
+                it.copy(liveCaptionsAsrEngine = action.value)
+            }
 
             is SubtitlePreferencesUiEvent.UpdateLiveCaptionsTranslator -> updatePreferences {
                 it.copy(liveCaptionsTranslator = action.value)
@@ -273,6 +278,7 @@ sealed interface SubtitlePreferenceDialog {
     data object LiveCaptionsColorDialog : SubtitlePreferenceDialog
     data object LiveCaptionsMirrorDialog : SubtitlePreferenceDialog
     data object LiveCaptionsTranslatorDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsAsrEngineDialog : SubtitlePreferenceDialog
     data object LiveCaptionsCt2DirDialog : SubtitlePreferenceDialog
 }
 
@@ -298,6 +304,8 @@ sealed interface SubtitlePreferencesUiEvent {
     data class UpdateLiveCaptionsModelMirror(val value: String) : SubtitlePreferencesUiEvent
     data class ImportLiveCaptionsModels(val treeUri: Uri) : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptionsSpeculativeTranslation : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsAsrEngine(val value: LiveCaptionsAsrEngine) :
+        SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsTranslator(val value: LiveCaptionsTranslator) :
         SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsCt2ModelDir(val value: String) : SubtitlePreferencesUiEvent

@@ -45,6 +45,13 @@ class ModelManager(
     @Volatile
     var mirrorBaseUrl: String? = null
 
+    /**
+     * Hugging Face access token (read scope) of an account that was granted access to a gated
+     * model ([ModelFile.requiresAuth]); sent only to huggingface.co. Null: anonymous.
+     */
+    @Volatile
+    var huggingFaceToken: String? = null
+
     @Volatile
     private var activeConnection: HttpURLConnection? = null
 
@@ -73,6 +80,14 @@ class ModelManager(
         marianDir = File(
             modelsDir,
             "marian-en-fa",
+        ),
+        sherpaDir = File(
+            modelsDir,
+            ModelCatalog.SHERPA_DIR,
+        ),
+        voxNexusDir = File(
+            modelsDir,
+            ModelCatalog.VOXNEXUS_DIR,
         ),
     )
 
@@ -127,6 +142,34 @@ class ModelManager(
      * (the bad file is deleted), [IOException] on network errors (the partial file is kept for
      * resuming).
      */
+    /** VoxNexus files not installed yet (empty when it is complete). */
+    fun missingVoxNexus(): List<ModelFile> = ModelCatalog.VOXNEXUS_FILES.filterNot(::isInstalled)
+
+    /**
+     * Downloads the optional VoxNexus model (see [ModelCatalog.VOXNEXUS_FILES]) with
+     * [huggingFaceToken] or from the mirror. Refuses while its hashes are not pinned: nothing
+     * unverified is installed. Throws [GatedModelException] when the account has no access.
+     */
+    fun downloadVoxNexus(onProgress: (Long, Long) -> Unit, isCancelled: () -> Boolean = { false }) {
+        if (!ModelCatalog.VOXNEXUS_PINNED) {
+            throw IntegrityException(
+                "VoxNexus model hashes are not pinned in this build (see tools/pin-voxnexus.sh)",
+            )
+        }
+        aborted = false
+        modelsDir.mkdirs()
+        val todo = missingVoxNexus()
+        val total = todo.sumOf { it.downloadBytes }
+        var done = 0L
+        for (model in todo) {
+            if (aborted || isCancelled()) throw InterruptedException("cancelled")
+            val base = done
+            install(model, { n -> onProgress(base + n, total) }, { aborted || isCancelled() })
+            done += model.downloadBytes
+            onProgress(done, total)
+        }
+    }
+
     fun downloadMissing(onProgress: (Long, Long) -> Unit, isCancelled: () -> Boolean = { false }) {
         aborted = false
         downloadMissingInternal(onProgress) { aborted || isCancelled() }
@@ -263,12 +306,24 @@ class ModelManager(
                     "bytes=$existing-",
                 )
             }
+            val token = huggingFaceToken?.trim()
+            if (!token.isNullOrEmpty() && url.startsWith("https://huggingface.co/")) {
+                setRequestProperty(
+                    "Authorization",
+                    "Bearer $token",
+                )
+            }
         }
         activeConnection = connection
         try {
             if (isCancelled()) throw InterruptedException("cancelled")
             val code = connection.responseCode
             val append = code == HttpURLConnection.HTTP_PARTIAL && existing > 0
+            if ((code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) &&
+                model.requiresAuth
+            ) {
+                throw GatedModelException(model.fileName, code)
+            }
             if (code != HttpURLConnection.HTTP_OK &&
                 !append
             ) {
@@ -438,6 +493,16 @@ class ModelManager(
     }
 
     open class IntegrityException(message: String) : IOException(message)
+
+    /**
+     * A gated model (HTTP 401/403): the Hugging Face account of [ModelManager.huggingFaceToken]
+     * has not been granted access, or no token was set. Request access on the model page.
+     */
+    class GatedModelException(val fileName: String, val httpCode: Int) :
+        IOException(
+            "$fileName: HTTP $httpCode, the model is gated: an access token of a Hugging Face " +
+                "account that was granted access is needed (or a mirror)",
+        )
 
     class InsufficientSpaceException(val neededBytes: Long, val availableBytes: Long) :
         IOException("not enough storage: need $neededBytes bytes, $availableBytes available")

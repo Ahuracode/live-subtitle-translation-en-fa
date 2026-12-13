@@ -57,6 +57,9 @@ jobs:
           core/livecaptions/native/build-rust-libs.sh arm64-v8a
           ls -la core/livecaptions/native/out/*
 
+      - name: Fetch prebuilt recognizer runtimes (sherpa-onnx, VoxNexus-sherpa-mnn; SHA-256 pinned)
+        run: core/livecaptions/native/fetch-prebuilt-asr.sh
+
       - name: Build release APK (R8 + resource shrinking, arm64-v8a only)
         # Signed with the release key (alias livesub) from the repository secrets. Without the
         # secrets (forks) branch builds fall back to the shared debug key; v* tags never do.
@@ -106,10 +109,12 @@ jobs:
           fi
 
           contents="$(unzip -Z1 "$apk")"
-          if ! grep -Fxq 'lib/arm64-v8a/liblivecaptions_asr.so' <<< "$contents"; then
-            echo "::error::APK is missing lib/arm64-v8a/liblivecaptions_asr.so"
-            exit 1
-          fi
+          for lib in liblivecaptions_asr.so libsherpa-onnx-jni.so libMNN.so libsherpa-mnn-c-api.so liblivecaptions_vox.so; do
+            if ! grep -Fxq "lib/arm64-v8a/$lib" <<< "$contents"; then
+              echo "::error::APK is missing lib/arm64-v8a/$lib"
+              exit 1
+            fi
+          done
 
           other_abis="$(grep -E '^lib/' <<< "$contents" | cut -d/ -f2 | sort -u | grep -vx 'arm64-v8a' || true)"
           if [ -n "$other_abis" ]; then
@@ -118,7 +123,7 @@ jobs:
           fi
 
           # Models are downloaded on first use (ModelCatalog), so the APK must carry none.
-          if grep -E '\.onnx$|\.tzf$|marian-en-fa/' <<< "$contents"; then
+          if grep -E '\.onnx$|\.tzf$|\.mnn$|marian-en-fa/' <<< "$contents"; then
             echo "::error::APK bundles ASR/translation model data"
             exit 1
           fi

@@ -80,6 +80,8 @@ data class PlayerPreferences(
     // Translate the sentence being spoken and show a Persian draft before it is final.
     val liveCaptionsSpeculativeTranslation: Boolean = true,
     val liveCaptionsTranslator: LiveCaptionsTranslator = LiveCaptionsTranslator.MARIAN_CPU,
+    // Speech recognizer: automatic (default), Zipformer or tinyasr.
+    val liveCaptionsAsrEngine: LiveCaptionsAsrEngine = LiveCaptionsAsrEngine.AUTO,
     // CTranslate2 model folder (absolute path), for LiveCaptionsTranslator.CTRANSLATE2.
     val liveCaptionsCt2ModelDir: String = "",
     // Debug: also show the recognized English text (tests recognition apart from translation).
