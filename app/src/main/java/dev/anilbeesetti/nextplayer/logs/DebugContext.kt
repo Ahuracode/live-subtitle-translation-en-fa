@@ -115,7 +115,7 @@ object DebugContext {
         appendLine("Speech recognizer: ${player.liveCaptionsAsrEngine}")
         appendLine("Translator: ${player.liveCaptionsTranslator}")
         appendLine("Speculative translation: ${player.liveCaptionsSpeculativeTranslation}")
-        appendLine("English debug line: ${player.liveCaptionsShowEnglishDebug}")
+        appendLine("English debug line: ${player.liveCaptionsDeveloperEnglish}")
         appendLine("Verbose captions logging: ${player.liveCaptionsVerboseLogging}")
         appendLine("Model mirror set: ${player.liveCaptionsModelMirror.isNotBlank()}")
         if (AppLog.detailedLogging.value) {

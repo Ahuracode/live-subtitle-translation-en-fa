@@ -132,8 +132,8 @@ class SubtitlePreferencesViewModel(
                 it.copy(liveCaptionsCt2ModelDir = action.value.trim())
             }
 
-            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsShowEnglishDebug -> updatePreferences {
-                it.copy(liveCaptionsShowEnglishDebug = !it.liveCaptionsShowEnglishDebug)
+            is SubtitlePreferencesUiEvent.ToggleLiveCaptionsDeveloperEnglish -> updatePreferences {
+                it.copy(liveCaptionsDeveloperEnglish = !it.liveCaptionsDeveloperEnglish)
             }
 
             is SubtitlePreferencesUiEvent.ToggleLiveCaptionsVerboseLogging -> updatePreferences {
@@ -309,6 +309,6 @@ sealed interface SubtitlePreferencesUiEvent {
     data class UpdateLiveCaptionsTranslator(val value: LiveCaptionsTranslator) :
         SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsCt2ModelDir(val value: String) : SubtitlePreferencesUiEvent
-    data object ToggleLiveCaptionsShowEnglishDebug : SubtitlePreferencesUiEvent
+    data object ToggleLiveCaptionsDeveloperEnglish : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptionsVerboseLogging : SubtitlePreferencesUiEvent
 }

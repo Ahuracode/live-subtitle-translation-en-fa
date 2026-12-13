@@ -84,8 +84,11 @@ data class PlayerPreferences(
     val liveCaptionsAsrEngine: LiveCaptionsAsrEngine = LiveCaptionsAsrEngine.AUTO,
     // CTranslate2 model folder (absolute path), for LiveCaptionsTranslator.CTRANSLATE2.
     val liveCaptionsCt2ModelDir: String = "",
-    // Debug: also show the recognized English text (tests recognition apart from translation).
-    val liveCaptionsShowEnglishDebug: Boolean = false,
+    // Developer option, off by default: also show the recognized English text (tests recognition
+    // apart from translation). Normal captions are Persian only. Stored under a new key since
+    // 0.21.6: a value saved by the old "Show English text (debug)" switch
+    // (liveCaptionsShowEnglishDebug) is ignored, so no update turns English on.
+    val liveCaptionsDeveloperEnglish: Boolean = false,
     // Detailed live captions log (every draft, overlay decisions, caption text).
     val liveCaptionsVerboseLogging: Boolean = false,
 ) {

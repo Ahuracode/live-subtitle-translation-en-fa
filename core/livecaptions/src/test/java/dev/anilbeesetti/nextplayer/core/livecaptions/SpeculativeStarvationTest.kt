@@ -5,6 +5,7 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrWord
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import dev.anilbeesetti.nextplayer.core.livecaptions.model.persianText
 
 /**
  * Continuous speech: the settled ("open") words grow with every recognizer step, faster than the
@@ -74,7 +75,8 @@ class SpeculativeStarvationTest {
             val due = started + (i + 1) * 100_000_000L
             val waitMs = (due - System.nanoTime()) / 1_000_000
             if (waitMs > 0) Thread.sleep(waitMs)
-            if (subtitles.current().draft?.translatedText != null) persianWhileSpeaking++
+            // a provisional (draft) segment with Persian on the timeline
+            if (subtitles.current().finals.any { !it.isFinal && it.persianText != null }) persianWhileSpeaking++
         }
         val duringSpeech = translations.get()
         engine.close()
@@ -101,17 +103,19 @@ class SpeculativeStarvationTest {
     }
 
     @Test
-    fun theDebounceAloneStarvesTheDrafts() {
-        // the behaviour before the max wait: nothing is translated while the words keep changing
+    fun segmentDraftsDoNotDependOnTheDebounce() {
+        // v0.5.1: with the debounce alone (no max wait) nothing was translated while the words
+        // kept changing. Draft segments are closed ones: they are translated however long the
+        // debounce / max wait are (these settings no longer affect them).
         val (duringSpeech, persianWhileSpeaking) =
             speak(longSentences.copy(speculativeMaxWaitMs = Long.MAX_VALUE / 4))
         assertTrue(
             "drafts translated during speech: $duringSpeech",
-            duringSpeech == 0,
+            duringSpeech >= 3,
         )
         assertTrue(
             "Persian on screen while speaking: $persianWhileSpeaking",
-            persianWhileSpeaking == 0,
+            persianWhileSpeaking >= 10,
         )
     }
 }

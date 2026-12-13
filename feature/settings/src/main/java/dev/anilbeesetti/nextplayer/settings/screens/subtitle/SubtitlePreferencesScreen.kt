@@ -670,13 +670,6 @@ private fun LiveCaptionsPreferences(
             icon = NextIcons.Delete,
             enabled = missing < state.liveCaptionsTotalBytes,
             onClick = { onAction(SubtitlePreferencesUiEvent.DeleteLiveCaptionsModels) },
-        )
-        PreferenceSwitch(
-            title = stringResource(id = R.string.live_captions_debug_english),
-            description = stringResource(id = R.string.live_captions_debug_english_desc),
-            icon = NextIcons.BugReport,
-            isChecked = prefs.liveCaptionsShowEnglishDebug,
-            onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsShowEnglishDebug) },
             isLastItem = true,
         )
     }
@@ -691,6 +684,14 @@ private fun LiveCaptionsPreferences(
             isChecked = prefs.liveCaptionsVerboseLogging,
             onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsVerboseLogging) },
             isFirstItem = true,
+        )
+        // developer option (off by default): normal captions are Persian only
+        PreferenceSwitch(
+            title = stringResource(id = R.string.live_captions_debug_english),
+            description = stringResource(id = R.string.live_captions_debug_english_desc),
+            icon = NextIcons.BugReport,
+            isChecked = prefs.liveCaptionsDeveloperEnglish,
+            onClick = { onAction(SubtitlePreferencesUiEvent.ToggleLiveCaptionsDeveloperEnglish) },
             isLastItem = true,
         )
     }

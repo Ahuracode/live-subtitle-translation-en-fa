@@ -40,6 +40,9 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     /** New playback stream after a seek: drop the draft and start rejecting stale results. */
     fun newGeneration(): Int = synchronized(lock) {
         generation++
+        // provisional segments belong to the old stream's recognition
+        finals.removeAll { !it.isFinal }
+        provisionalVersions.clear()
         draft = null
         draftTranslation = null
         publish()
@@ -50,6 +53,7 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     fun clear(): Int = synchronized(lock) {
         generation++
         finals.clear()
+        provisionalVersions.clear()
         draft = null
         draftTranslation = null
         publish()
@@ -122,6 +126,11 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     /** Adds or replaces (same id) a final segment. Returns false when it was stale. */
     fun upsert(segment: SubtitleSegment): Boolean = synchronized(lock) {
         if (segment.generation != generation) return false
+        upsertLocked(segment)
+        true
+    }
+
+    private fun upsertLocked(segment: SubtitleSegment) {
         val i = finals.indexOfFirst { it.id == segment.id }
         if (i >= 0) {
             finals[i] = segment
@@ -133,6 +142,7 @@ class SubtitleManager(private val maxSegments: Int = 400) {
                     segment,
                 )
             }
+            provisionalVersions.keys.retainAll(finals.filter { !it.isFinal }.map { it.id }.toSet())
             val pos = finals.indexOfFirst { it.startTimeMs > segment.startTimeMs }.let {
                 if (it <
                     0
@@ -157,7 +167,6 @@ class SubtitleManager(private val maxSegments: Int = 400) {
             }
         }
         publish()
-        true
     }
 
     /**
@@ -173,6 +182,78 @@ class SubtitleManager(private val maxSegments: Int = 400) {
     }
 
     fun current(): CaptionSnapshot = _snapshot.value
+
+    // ---- provisional (draft) segments, see PartialSentenceSegmenter ----
+
+    /** Current version of each provisional segment on the timeline. */
+    private val provisionalVersions = HashMap<Long, Int>()
+
+    /**
+     * Adds or revises a provisional segment ([SubtitleSegment.isFinal] false) on the timeline,
+     * where it is shown once it has Persian text. An older [version] than the one there is
+     * rejected (false).
+     */
+    fun upsertProvisional(segment: SubtitleSegment, version: Int): Boolean = synchronized(lock) {
+        if (segment.generation != generation || segment.isFinal) return false
+        val current = provisionalVersions[segment.id]
+        if (current != null && current > version) return false
+        val i = finals.indexOfFirst { it.id == segment.id }
+        if (i >= 0) {
+            finals[i] = segment
+        } else {
+            val pos = finals.indexOfFirst { it.startTimeMs > segment.startTimeMs }
+                .let { if (it < 0) finals.size else it }
+            finals.add(pos, segment)
+            if (finals.size > maxSegments) finals.removeAt(0)
+        }
+        provisionalVersions[segment.id] = version
+        publish()
+        true
+    }
+
+    /** Whether provisional segment [id] is still on the timeline at [version] (not covered by a final). */
+    fun isProvisionalCurrent(id: Long, version: Int): Boolean = synchronized(lock) {
+        provisionalVersions[id] == version && finals.any { it.id == id }
+    }
+
+    /**
+     * The Persian draft of provisional segment [id] at [version]. Rejected (false) when the
+     * segment was replaced by a final, revised to a newer version, or belongs to another
+     * generation: an outdated draft never overwrites newer content.
+     */
+    fun setProvisionalTranslation(
+        id: Long,
+        version: Int,
+        generation: Int,
+        text: String,
+        availableAtMs: Long,
+    ): Boolean = synchronized(lock) {
+        if (generation != this.generation || provisionalVersions[id] != version) return false
+        val i = finals.indexOfFirst { it.id == id && !it.isFinal }
+        if (i < 0) return false
+        finals[i] = finals[i].copy(
+            translatedText = text,
+            status = SegmentStatus.DONE,
+            availableAtMs = maxOf(finals[i].availableAtMs, availableAtMs),
+        )
+        publish()
+        true
+    }
+
+    /**
+     * Replaces the provisional segments [coveredIds] by [final] in one step (one published
+     * snapshot: never both, never neither). Returns false when [final] is stale.
+     */
+    fun replaceProvisionalWithFinal(coveredIds: List<Long>, final: SubtitleSegment): Boolean = synchronized(lock) {
+        if (final.generation != generation) return false
+        if (coveredIds.isNotEmpty()) {
+            val ids = coveredIds.toSet()
+            finals.removeAll { !it.isFinal && it.id in ids }
+            ids.forEach(provisionalVersions::remove)
+        }
+        upsertLocked(final)
+        true
+    }
 
     companion object {
         /**

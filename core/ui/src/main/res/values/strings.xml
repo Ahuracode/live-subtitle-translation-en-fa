@@ -706,8 +706,8 @@
     <string name="diagnostics_cleared">Logs cleared</string>
     <string name="live_captions_error_translator_load">Translation model could not be loaded: no captions can be shown. Check the models or the log (Settings › System logs).</string>
     <string name="live_captions_error_translation">Translation is failing: captions cannot be shown. See the log (Settings › System logs).</string>
-    <string name="live_captions_debug_english">Show English text (debug)</string>
-    <string name="live_captions_debug_english_desc">Also show the recognized English text, to test speech recognition apart from translation</string>
+    <string name="live_captions_debug_english">Developer: show recognized English</string>
+    <string name="live_captions_debug_english_desc">Developer option, off by default. Also shows the internal English recognition under the Persian line, to test speech recognition apart from translation. Normal captions are Persian only.</string>
     <string name="live_captions_logging">Live captions log</string>
     <string name="live_captions_verbose_logging">Detailed logging</string>
     <string name="live_captions_verbose_logging_desc">Log every draft translation, why a caption is hidden and the caption text. Off: errors and main events only. Shown in Settings › System logs</string>

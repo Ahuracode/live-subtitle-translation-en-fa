@@ -461,8 +461,8 @@
     <string name="diagnostics_cleared">لاگ‌ها پاک شدند</string>
     <string name="live_captions_error_translator_load">مدل ترجمه بارگذاری نشد؛ زیرنویسی نمایش داده نمی‌شود. مدل‌ها یا گزارش را بررسی کنید (تنظیمات › لاگ سیستم).</string>
     <string name="live_captions_error_translation">ترجمه با خطا روبه‌رو است؛ زیرنویس نمایش داده نمی‌شود. گزارش را ببینید (تنظیمات › لاگ سیستم).</string>
-    <string name="live_captions_debug_english">نمایش متن انگلیسی (اشکال‌زدایی)</string>
-    <string name="live_captions_debug_english_desc">متن انگلیسیِ تشخیص‌داده‌شده هم نمایش داده شود تا تشخیص گفتار جدا از ترجمه آزموده شود</string>
+    <string name="live_captions_debug_english">توسعه‌دهنده: نمایش متن انگلیسیِ تشخیص‌داده‌شده</string>
+    <string name="live_captions_debug_english_desc">گزینهٔ توسعه‌دهنده، به‌طور پیش‌فرض خاموش. متن انگلیسیِ داخلی هم زیر خط فارسی نمایش داده می‌شود تا تشخیص گفتار جدا از ترجمه آزموده شود. زیرنویس عادی فقط فارسی است.</string>
     <string name="live_captions_logging">گزارش زیرنویس زنده</string>
     <string name="live_captions_verbose_logging">گزارش‌گیری مفصل</string>
     <string name="live_captions_verbose_logging_desc">هر ترجمهٔ پیش‌نویس، دلیل پنهان ماندن زیرنویس و متن زیرنویس ثبت شود. خاموش: فقط خطاها و رویدادهای اصلی. در تنظیمات › لاگ سیستم دیده می‌شود</string>

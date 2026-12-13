@@ -463,6 +463,10 @@ class LiveCaptionsEngineTest {
         }
     }
 
+    /** The Persian of the newest provisional (draft) segment, if any. */
+    private fun draftPersian(subtitles: SubtitleManager): String? =
+        subtitles.current().finals.lastOrNull { !it.isFinal }?.translatedText
+
     private fun wordsFactory(
         translator: SentenceTranslator,
         periodAfter: Int = Int.MAX_VALUE,
@@ -488,6 +492,10 @@ class LiveCaptionsEngineTest {
             LiveCaptionsConfig(
                 speculativeDebounceMs = 0,
                 maxStartBacklogMs = Long.MAX_VALUE,
+                // short draft segments, so 5 words make one (the default is 8-14)
+                segmentMinWords = 3,
+                segmentTargetWords = 5,
+                segmentMaxWords = 5,
             ),
         )
         engine.start()
@@ -498,21 +506,21 @@ class LiveCaptionsEngineTest {
             seconds = 2,
             startUs = 0,
         )
-        waitFor { subtitles.current().draft?.translatedText == "fa:w0 w1 w2 w3 w4" }
-        val draft = subtitles.current().draft!!
+        waitFor { draftPersian(subtitles) == "fa:w0 w1 w2 w3 w4" }
+        // a provisional segment (not final) carries the Persian draft
+        val draft = subtitles.current().finals.single()
         assertEquals(
-            SegmentStatus.PARTIAL,
-            draft.status,
+            false,
+            draft.isFinal,
         )
-        assertTrue(subtitles.current().finals.isEmpty())
         // "w5 w6." ends the sentence: its final translation replaces the draft
         feed(
             engine,
             seconds = 1,
             startUs = 2_000_000L,
         )
-        waitFor { subtitles.current().finals.any { it.status == SegmentStatus.DONE } }
-        val final = subtitles.current().finals.single()
+        waitFor { subtitles.current().finals.any { it.isFinal && it.status == SegmentStatus.DONE } }
+        val final = subtitles.current().finals.single { it.isFinal }
         assertEquals(
             "w0 w1 w2 w3 w4 w5 w6.",
             final.originalText,
@@ -537,6 +545,10 @@ class LiveCaptionsEngineTest {
             LiveCaptionsConfig(
                 speculativeDebounceMs = 0,
                 maxStartBacklogMs = Long.MAX_VALUE,
+                // short draft segments, so 5 words make one (the default is 8-14)
+                segmentMinWords = 3,
+                segmentTargetWords = 5,
+                segmentMaxWords = 5,
             ),
         )
         engine.start()
@@ -546,7 +558,7 @@ class LiveCaptionsEngineTest {
             seconds = 2,
             startUs = 0,
         )
-        waitFor { subtitles.current().draft?.translatedText == "fa:w0 w1 w2 w3 w4" }
+        waitFor { draftPersian(subtitles) == "fa:w0 w1 w2 w3 w4" }
         // one second without words: the 650 ms pause closes the sentence without punctuation,
         // without waiting for an end-of-turn, and its draft translation is reused
         feed(
@@ -554,8 +566,8 @@ class LiveCaptionsEngineTest {
             seconds = 1,
             startUs = 2_000_000L,
         )
-        waitFor { subtitles.current().finals.any { it.status == SegmentStatus.DONE } }
-        val final = subtitles.current().finals.single()
+        waitFor { subtitles.current().finals.any { it.isFinal && it.status == SegmentStatus.DONE } }
+        val final = subtitles.current().finals.single { it.isFinal }
         assertEquals(
             "w0 w1 w2 w3 w4",
             final.originalText,
@@ -594,6 +606,10 @@ class LiveCaptionsEngineTest {
             LiveCaptionsConfig(
                 speculativeDebounceMs = 0,
                 maxStartBacklogMs = Long.MAX_VALUE,
+                // short draft segments, so 5 words make one (the default is 8-14)
+                segmentMinWords = 3,
+                segmentTargetWords = 5,
+                segmentMaxWords = 5,
             ),
         )
         engine.start()
@@ -609,7 +625,7 @@ class LiveCaptionsEngineTest {
                 TimeUnit.SECONDS,
             ),
         )
-        waitFor { subtitles.current().draft?.translatedText == "ترجمه موقت" }
+        waitFor { draftPersian(subtitles) == "ترجمه موقت" }
 
         feed(
             engine,
@@ -617,9 +633,9 @@ class LiveCaptionsEngineTest {
             startUs = 2_000_000L,
         )
         waitFor {
-            subtitles.current().finals.any { it.status != SegmentStatus.TRANSLATING }
+            subtitles.current().finals.any { it.isFinal && it.status != SegmentStatus.TRANSLATING }
         }
-        val final = subtitles.current().finals.single()
+        val final = subtitles.current().finals.single { it.isFinal }
         assertEquals(
             "ترجمه موقت",
             final.translatedText,

@@ -376,6 +376,16 @@ data class LiveCaptionsConfig(
     val ringSeconds: Int = 30,
     /** Audio re-fed to a restarted recognizer session so no word is cut at the boundary. */
     val overlapMs: Long = 1_500,
+    /** Provisional draft segments (see PartialSentenceSegmenter): words, window and pause. */
+    val segmentMinWords: Int = 8,
+    val segmentTargetWords: Int = 12,
+    val segmentMaxWords: Int = 14,
+    val segmentWindowMs: Long = 4_500,
+    val segmentPauseMs: Long = 500,
+
+    /** At most this many draft segments wait for translation (the oldest is dropped, counted). */
+    val draftQueueCapacity: Int = 4,
+
     /** At most this many sentences wait for translation; older ones are skipped. */
     val translationQueueCapacity: Int = 3,
     /**

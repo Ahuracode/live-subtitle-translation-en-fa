@@ -112,7 +112,14 @@ class NoCaptionsRegressionTest {
     private val config = LiveCaptionsConfig(
         speculativeDebounceMs = 0,
         maxStartBacklogMs = Long.MAX_VALUE,
+        // short draft segments (the default is 8-14 words), so a few words make one
+        segmentMinWords = 3,
+        segmentTargetWords = 5,
+        segmentMaxWords = 5,
     )
+
+    private fun draftPersian(subtitles: SubtitleManager): String? =
+        subtitles.current().finals.lastOrNull { !it.isFinal }?.translatedText
 
     @Test
     fun persianIsShownWhileTheRecognizerHasCommittedNothingYet() {
@@ -140,7 +147,7 @@ class NoCaptionsRegressionTest {
             )?.translatedText
                 ?.startsWith("fa:w0 w1 w2") == true
         }
-        assertTrue(subtitles.current().finals.isEmpty())
+        assertTrue("nothing final yet", subtitles.current().finals.none { it.isFinal })
         assertEquals(
             SegmentStatus.PARTIAL,
             subtitles.current().draft!!.status,
@@ -149,10 +156,12 @@ class NoCaptionsRegressionTest {
     }
 
     @Test
-    fun aFinalShorterThanItsDraftKeepsTheDraftTranslationUntilItsOwnArrives() {
+    fun aFinalShorterThanItsDraftsKeepsTheDraftTranslationUntilItsOwnArrives() {
+        // the draft segment "w0 w1 w2." (closed at its punctuation) is shown in Persian; the
+        // final "w0 w1 w2." replaces it on screen in one step (no duplicate line, no blank) and,
+        // having the same words, reuses its Persian without a second translation
         val subtitles = SubtitleManager()
         val release = CountDownLatch(1)
-        val calls = CopyOnWriteArrayList<String>()
         val engine = LiveCaptionsEngine(
             Factory(
                 {
@@ -163,9 +172,8 @@ class NoCaptionsRegressionTest {
                 },
                 {
                     SentenceTranslator {
-                        calls += it
-                        // the final sentence's own translation waits until released
-                        if (it == "w0 w1 w2.") {
+                        // only the final's own translation waits
+                        if (it == "w0 w1 w2. w3") {
                             release.await(
                                 5,
                                 TimeUnit.SECONDS,
@@ -176,7 +184,7 @@ class NoCaptionsRegressionTest {
                 },
             ),
             subtitles,
-            config,
+            config.copy(sentenceMaxGapMs = 60_000),
         )
         engine.start()
         waitFor { engine.isReady }
@@ -185,15 +193,18 @@ class NoCaptionsRegressionTest {
             0.0,
             2.4,
         )
-        waitFor { subtitles.current().draft?.translatedText?.startsWith("fa:w0 w1 w2. w3") == true }
-        // "w0 w1 w2." is committed and ends the sentence: shorter than the draft ("… w3 w4")
+        try {
+            waitFor { subtitles.current().finals.any { !it.isFinal && it.translatedText == "fa:w0 w1 w2." } }
+        } catch (e: AssertionError) {
+            throw AssertionError("no draft segment: ${subtitles.current().finals.map { "${it.isFinal} ${it.originalText} -> ${it.translatedText}" }}")
+        }
         feed(
             engine,
             2.4,
             3.0,
         )
-        waitFor { subtitles.current().finals.isNotEmpty() }
-        val final = subtitles.current().finals.single()
+        waitFor { subtitles.current().finals.any { it.isFinal } }
+        val final = subtitles.current().finals.single { it.isFinal }
         assertEquals(
             "w0 w1 w2.",
             final.originalText,
@@ -202,11 +213,15 @@ class NoCaptionsRegressionTest {
             "the final shows the draft's Persian meanwhile",
             final.persianText,
         )
+        assertTrue(
+            "the provisional segment it covers is gone (no duplicate)",
+            subtitles.current().finals.none { !it.isFinal && it.originalText == "w0 w1 w2." },
+        )
         release.countDown()
-        waitFor { subtitles.current().finals.single().status == SegmentStatus.DONE }
+        waitFor { subtitles.current().finals.single { it.isFinal }.status == SegmentStatus.DONE }
         assertEquals(
             "fa:w0 w1 w2.",
-            subtitles.current().finals.single().translatedText,
+            subtitles.current().finals.single { it.isFinal }.translatedText,
         )
         engine.close()
     }
@@ -265,10 +280,11 @@ class NoCaptionsRegressionTest {
         }
         assertTrue(translatorStatuses.any { it is TranslatorStatus.Failing })
         fail.set(false)
+        // enough new words for the next draft segment (5 words here)
         feed(
             engine,
             t,
-            t + 1.2,
+            t + 2.4,
         )
         waitFor { translatorStatuses.last() is TranslatorStatus.Ready }
         engine.close()
@@ -334,19 +350,20 @@ class NoCaptionsRegressionTest {
             0.0,
             2.4,
         )
-        waitFor { subtitles.current().draft?.translatedText?.startsWith("fa:w0 w1 w2. w3") == true }
+        waitFor { subtitles.current().finals.any { !it.isFinal && it.persianText != null } }
         feed(
             engine,
             2.4,
             3.0,
         )
         // The stale counter is incremented before the segment is marked: wait for the status
-        // too (asserting right after the counter was flaky).
+        // too (asserting right after the counter was flaky). A final equal to its draft segment
+        // reuses its Persian instead (also never translated late).
         waitFor {
-            engine.metrics.finalsStale.get() == 1 &&
-                subtitles.current().finals.singleOrNull()?.status == SegmentStatus.DONE
+            engine.metrics.finalsStale.get() + engine.metrics.finalsReusedDraft.get() == 1 &&
+                subtitles.current().finals.singleOrNull { it.isFinal }?.status == SegmentStatus.DONE
         }
-        val final = subtitles.current().finals.single()
+        val final = subtitles.current().finals.single { it.isFinal }
         // markTranslationUnavailable: a final with usable draft Persian stays DONE (shown)
         assertEquals(
             SegmentStatus.DONE,

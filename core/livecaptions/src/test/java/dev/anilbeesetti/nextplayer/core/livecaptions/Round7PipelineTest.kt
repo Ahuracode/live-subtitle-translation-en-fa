@@ -239,7 +239,8 @@ class Round7PipelineTest {
         )
         engine.start()
         waitFor { engine.isReady }
-        feed(engine, 0.0, 3.0)
+        // continuous speech: the 4.5 s window closes the first draft segment
+        feed(engine, 0.0, 6.0)
         waitFor { engine.metrics.speculativeStarted.get() >= 1 }
         engine.close()
     }
