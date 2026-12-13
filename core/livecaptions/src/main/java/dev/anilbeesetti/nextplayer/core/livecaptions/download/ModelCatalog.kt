@@ -74,7 +74,7 @@ object ModelCatalog {
         voxnexus("mnn/decoder.mnn", 1_912_160, "09bf6397540b97883a6999c6ad31d0d6000ffb33e7b98688f866c7548b10ebac"),
         voxnexus("mnn/joiner.mnn", 399_168, "df67b4845cb4c5201ef694769efd81e83d16f52c7fd6f5aaed552e040bc6275b"),
         voxnexus("mnn/tokens.txt", 7_874, "c3a1239dd3078f0fed1104c6cc51c2eccfcfec0a0b7db1bf5097cc30acdd889a"),
-        // the license and notice travel with the weights (VoxNexus ASR Community License 4.1)
+        // the license and notice travel with the weights (VoxNexus ASR Community License 1.0)
         voxnexus("LICENSE", 16_095, "bfb82ba15498d92223ee4503e5a1d3538a6eda7fb5725fa9ea79b38c5c92c9ef"),
         voxnexus("NOTICE", 1_017, "81f61e4fe4d41fa73bfc696eefd791d552f9cfcb9eba0c72d7f5bdc1381a0633"),
     )

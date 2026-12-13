@@ -330,6 +330,9 @@ class LiveCaptionsController(context: Context) {
     /** Whether this build carries the optional CTranslate2 translator (-Plivecaptions.ct2=true). */
     val isCTranslate2Available: Boolean by lazy { NativeLibraries.loadCt2() }
 
+    /** Whether this build carries the sherpa-onnx runtime of the Zipformer recognizer (-Plivecaptions.sherpa=true). */
+    val isZipformerAvailable: Boolean by lazy { NativeLibraries.loadSherpa() }
+
     /** The user's latency/translator settings, applied when the engine (re)starts. */
     private var tuning = LiveCaptionsTuning()
 

@@ -32,6 +32,7 @@ class SubtitlePreferencesViewModel(
         value = SubtitlePreferencesUiState(
             preferences = preferencesRepository.playerPreferences.value,
             isCTranslate2Available = liveCaptionsController.isCTranslate2Available,
+            isZipformerAvailable = liveCaptionsController.isZipformerAvailable,
         ),
     )
     override val state: StateFlow<SubtitlePreferencesUiState> = stateInternal.asStateFlow()
@@ -282,6 +283,8 @@ data class SubtitlePreferencesUiState(
     val liveCaptionsImport: LiveCaptionsImportState? = null,
     /** Whether this build carries the optional CTranslate2 translator. */
     val isCTranslate2Available: Boolean = false,
+    /** Whether this build carries the Zipformer recognizer's runtime (not in release builds). */
+    val isZipformerAvailable: Boolean = false,
     /** Whether Google ML Kit's English → Persian model is downloaded (null: not checked yet). */
     val mlKitReady: Boolean? = null,
     val mlKitDownloading: Boolean = false,

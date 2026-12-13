@@ -6,3 +6,4 @@
 # their constructors (vendored Kotlin API).
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep class dev.anilbeesetti.nextplayer.core.livecaptions.asr.VoxMnnNative { native <methods>; }
+-keep class dev.anilbeesetti.nextplayer.core.livecaptions.translate.CTranslate2Native { native <methods>; }

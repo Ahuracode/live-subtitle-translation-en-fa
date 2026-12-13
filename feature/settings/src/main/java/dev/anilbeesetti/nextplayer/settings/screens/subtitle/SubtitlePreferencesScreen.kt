@@ -350,7 +350,12 @@ private fun SubtitlePreferencesScreenContent(
                             onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
                         },
                     ) {
-                        items(LiveCaptionsAsrEngine.entries.toTypedArray()) { engine ->
+                        // Zipformer is offered only in builds that carry its runtime (or while still selected)
+                        val engines = LiveCaptionsAsrEngine.entries.filter {
+                            it != LiveCaptionsAsrEngine.ZIPFORMER || state.isZipformerAvailable ||
+                                it == state.preferences.liveCaptionsAsrEngine
+                        }
+                        items(engines.toTypedArray()) { engine ->
                             RadioTextButton(
                                 text = stringResource(engine.labelRes()),
                                 selected = engine == state.preferences.liveCaptionsAsrEngine,
