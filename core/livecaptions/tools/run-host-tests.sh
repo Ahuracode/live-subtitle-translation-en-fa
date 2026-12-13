@@ -13,7 +13,8 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 cp_jars="$(ls "$JARS_DIR"/*.jar | tr '\n' ':')"
 mkdir -p "$OUT_DIR"
 mapfile -t main_src < <(find "$here/src/main/java" -name '*.kt' \
-  ! -name LiveCaptionsAudioTap.kt ! -name LiveCaptionsController.kt ! -name LiveCaptionsModule.kt)
+  ! -name LiveCaptionsAudioTap.kt ! -name LiveCaptionsController.kt ! -name LiveCaptionsModule.kt \
+  ! -name MlKitTranslator.kt)
 "$KOTLINC" -jvm-target 17 -cp "$cp_jars" -d "$OUT_DIR/main.jar" "${main_src[@]}"
 # AudioTapPipelineTest drives the Media3 audio tap, which needs the Android classpath (Gradle only)
 mapfile -t test_src < <(find "$here/src/test/java" -name '*.kt' ! -name AudioTapPipelineTest.kt)

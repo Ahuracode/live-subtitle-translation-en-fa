@@ -42,9 +42,23 @@ fun interface SentenceTranslator {
     val label: String get() = javaClass.simpleName
 }
 
+/**
+ * The chosen translator cannot run because its model is not on the device (ML Kit's English →
+ * Persian model not downloaded, Google unreachable): captions say so (TranslatorStatus.NotReady)
+ * and no other translator is used in its place.
+ */
+open class TranslatorUnavailableException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
+
 /** Which [SentenceTranslator] the app loads. */
 enum class TranslatorBackend {
-    /** Marian on ONNX Runtime's CPU execution provider (default; recommended for INT8 models). */
+    /**
+     * Google ML Kit on-device translation (default). Its model comes from Google; when it is
+     * missing captions show that, there is no silent switch to another translator.
+     */
+    MLKIT,
+
+    /** Developer option: Marian on ONNX Runtime's CPU (its models are not downloaded; import them). */
     MARIAN_ONNX_CPU,
 
     /** Marian on ONNX Runtime with the NNAPI execution provider; nodes it cannot run use the CPU. */
@@ -75,6 +89,8 @@ class NativeEngineFactory(
     private val models: ModelFiles,
     private val config: LiveCaptionsConfig,
     private val log: (String, Throwable?) -> Unit = { _, _ -> },
+    /** Creates the ML Kit translator (Android only; null in host tests). */
+    private val mlKit: (() -> SentenceTranslator)? = null,
 ) : EngineFactory {
     private val profile by lazy { DeviceProfile.read() }
 
@@ -260,18 +276,23 @@ class NativeEngineFactory(
     }
 
     override fun createTranslator(): SentenceTranslator {
+        if (config.translatorBackend == TranslatorBackend.MLKIT) {
+            // no fallback: a missing ML Kit model is reported as such (translator status)
+            val create = mlKit
+                ?: throw TranslatorUnavailableException("ML Kit translation is not available in this build")
+            return create()
+        }
         if (config.translatorBackend == TranslatorBackend.CTRANSLATE2) {
-            try {
-                return CTranslate2Translator.load(
+            // no silent fallback: the translator status shows why CTranslate2 is not running
+            return try {
+                CTranslate2Translator.load(
                     File(config.ct2ModelDir),
                     threads = config.translationThreads,
                     beam = config.translationBeam,
                 )
             } catch (t: Throwable) {
-                log(
-                    "CTranslate2 unavailable, using Marian on the CPU instead",
-                    t,
-                )
+                log("CTranslate2 unavailable", t)
+                throw IllegalStateException("CTranslate2 unavailable: ${t.message}", t)
             }
         }
         fun marian(nnapi: Boolean) = MarianTranslator.load(
@@ -369,7 +390,7 @@ data class LiveCaptionsConfig(
      */
     val translationSpinning: Boolean = false,
     /** Which translator is loaded; see [TranslatorBackend]. */
-    val translatorBackend: TranslatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
+    val translatorBackend: TranslatorBackend = TranslatorBackend.MLKIT,
     /** CTranslate2 model directory (with source.spm / target.spm), for [TranslatorBackend.CTRANSLATE2]. */
     val ct2ModelDir: String = "",
     /** Audio kept for session restarts. */

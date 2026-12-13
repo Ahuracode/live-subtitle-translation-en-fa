@@ -1,0 +1,96 @@
+name: VoxNexus model release
+
+# Copies the VoxNexus-ASR-en-24M-v1 8-bit MNN weights, together with their LICENSE and NOTICE
+# (the VoxNexus ASR Community License allows redistribution with both), from the gated Hugging
+# Face repository to the GitHub release models-voxnexus-en-24m-v1 of this repository. The app
+# downloads them from there (ModelCatalog.VOXNEXUS_RELEASE) and checks every file against its
+# pinned SHA-256, so nothing but the pinned revision can be published or installed.
+#
+# Needs the repository secret HF_TOKEN: a read token of a Hugging Face account that accepted the
+# VoxNexus license on https://huggingface.co/voxnexusai/VoxNexus-ASR-en-24M-v1. The weights are
+# never committed to git and never part of the APK.
+#
+# Runs on demand, or when this workflow file changes on a pushed branch. An existing release with
+# all assets is left as it is.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/voxnexus-models.yaml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voxnexus-models
+  cancel-in-progress: false
+
+env:
+  TAG: models-voxnexus-en-24m-v1
+  REPO_ID: voxnexusai/VoxNexus-ASR-en-24M-v1
+  REVISION: 4e25a9508c73841d9cf364dc3e807095a3cc2410
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the Hugging Face token
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::Repository secret HF_TOKEN is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Download the pinned files and verify SHA-256
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out && cd out
+          # path in the repository | sha256 (ModelCatalog.VOXNEXUS_FILES)
+          cat > files.txt <<'LIST'
+          mnn/encoder.mnn f3bf3f06d70d7c895011616568ca83b51547da75b25cd115772fa3fa160c5d8b
+          mnn/decoder.mnn 09bf6397540b97883a6999c6ad31d0d6000ffb33e7b98688f866c7548b10ebac
+          mnn/joiner.mnn df67b4845cb4c5201ef694769efd81e83d16f52c7fd6f5aaed552e040bc6275b
+          mnn/tokens.txt c3a1239dd3078f0fed1104c6cc51c2eccfcfec0a0b7db1bf5097cc30acdd889a
+          LICENSE bfb82ba15498d92223ee4503e5a1d3538a6eda7fb5725fa9ea79b38c5c92c9ef
+          NOTICE 81f61e4fe4d41fa73bfc696eefd791d552f9cfcb9eba0c72d7f5bdc1381a0633
+          LIST
+          : > SHA256SUMS
+          while read -r path sum; do
+            [ -n "$path" ] || continue
+            name="$(basename "$path")"
+            curl -fsSL --retry 3 -H "Authorization: Bearer $HF_TOKEN" \
+              -o "$name" "https://huggingface.co/$REPO_ID/resolve/$REVISION/$path"
+            echo "$sum  $name" | sha256sum -c -
+            echo "$sum  $name" >> SHA256SUMS
+          done < <(sed 's/^ *//' files.txt)
+          rm files.txt
+          ls -la
+
+      - name: Create or complete the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd out
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "${{ github.sha }}" \
+              --title "VoxNexus-ASR-en-24M-v1 (MNN W8) for live captions" \
+              --notes "Model files of [$REPO_ID](https://huggingface.co/$REPO_ID) at revision $REVISION (mnn/ folder), redistributed unchanged under the VoxNexus ASR Community License 1.0 with its LICENSE and NOTICE. Free for personal and non-commercial use; commercial use needs a free registration with VoxNexus (see LICENSE). Not covered by this repository's GPL-3.0 license. SHA256SUMS lists the pinned hashes the app checks." \
+              --latest=false
+          fi
+          existing="$(gh release view "$TAG" --json assets -q '.assets[].name')"
+          for f in *; do
+            if echo "$existing" | grep -qx "$f"; then
+              echo "already published: $f"
+            else
+              gh release upload "$TAG" "$f"
+            fi
+          done
+          gh release view "$TAG" --json assets -q '.assets[] | "\(.name) \(.size)"'

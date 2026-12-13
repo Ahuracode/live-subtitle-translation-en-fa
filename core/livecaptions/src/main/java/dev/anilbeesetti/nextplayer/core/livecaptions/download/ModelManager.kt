@@ -27,6 +27,8 @@ import java.util.zip.GZIPInputStream
 class ModelManager(
     private val root: File,
     private val catalog: List<ModelFile> = ModelCatalog.ALL,
+    /** Files that are kept and importable but not required (see [ModelCatalog.OPTIONAL]). */
+    private val optional: List<ModelFile> = if (catalog === ModelCatalog.ALL) ModelCatalog.OPTIONAL else emptyList(),
     private val openConnection: (
         URL,
     ) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
@@ -96,10 +98,17 @@ class ModelManager(
         model.fileName,
     )
 
-    /** Where [model] is downloaded from, with the current [mirrorBaseUrl]. */
+    /**
+     * Where [model] is downloaded from: the mirror when one is set ([mirrorBaseUrl]); else its
+     * Hugging Face URL when a token is set and it has one ([ModelFile.authUrl], the gated
+     * VoxNexus repository); else its default URL (for VoxNexus the project's GitHub release).
+     */
     fun urlFor(model: ModelFile): String {
         val mirror = mirrorBaseUrl?.trim()?.trimEnd('/')
-        return if (mirror.isNullOrEmpty()) model.url else "$mirror/${model.mirrorPath}"
+        if (!mirror.isNullOrEmpty()) return "$mirror/${model.mirrorPath}"
+        val token = huggingFaceToken?.trim()
+        if (!token.isNullOrEmpty() && model.authUrl != null) return model.authUrl
+        return model.url
     }
 
     private fun marker(model: ModelFile) = File(
@@ -170,13 +179,19 @@ class ModelManager(
         }
     }
 
-    fun downloadMissing(onProgress: (Long, Long) -> Unit, isCancelled: () -> Boolean = { false }) {
+    /** [onItem] is called before each file is downloaded (for "downloading X" in the UI). */
+    fun downloadMissing(
+        onProgress: (Long, Long) -> Unit,
+        isCancelled: () -> Boolean = { false },
+        onItem: (ModelFile) -> Unit = {},
+    ) {
         aborted = false
-        downloadMissingInternal(onProgress) { aborted || isCancelled() }
+        downloadMissingInternal(onProgress, onItem) { aborted || isCancelled() }
     }
 
     private fun downloadMissingInternal(
         onProgress: (Long, Long) -> Unit,
+        onItem: (ModelFile) -> Unit,
         isCancelled: () -> Boolean,
     ) {
         deleteOldVersions()
@@ -195,6 +210,7 @@ class ModelManager(
         var done = 0L
         for (model in todo) {
             if (isCancelled()) throw InterruptedException("cancelled")
+            onItem(model)
             val base = done
             install(
                 model,
@@ -320,7 +336,7 @@ class ModelManager(
             val code = connection.responseCode
             val append = code == HttpURLConnection.HTTP_PARTIAL && existing > 0
             if ((code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) &&
-                model.requiresAuth
+                (model.requiresAuth || url == model.authUrl)
             ) {
                 throw GatedModelException(model.fileName, code)
             }
@@ -405,7 +421,7 @@ class ModelManager(
         modelsDir.mkdirs()
         val imported = ArrayList<String>()
         val failed = ArrayList<String>()
-        for (model in catalog) {
+        for (model in catalog + optional) {
             if (isInstalled(model)) continue
             val baseName = model.fileName.substringAfterLast('/')
             val match = candidates.firstOrNull { it.name == baseName }?.let { it to false }
@@ -448,7 +464,7 @@ class ModelManager(
      * language. Returns the deleted files' names.
      */
     fun deleteOrphans(): List<String> {
-        val keep = catalog.flatMap { m ->
+        val keep = (catalog + optional).flatMap { m ->
             val f = file(m)
             listOf(
                 f,

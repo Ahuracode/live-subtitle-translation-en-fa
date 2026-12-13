@@ -39,8 +39,14 @@ class SubtitlePreferencesViewModel(
     init {
         refreshLiveCaptionsModels()
         viewModelScope.launch {
+            liveCaptionsController.mlKitReady.collect { ready ->
+                stateInternal.update { it.copy(mlKitReady = ready) }
+            }
+        }
+        viewModelScope.launch {
             preferencesRepository.playerPreferences.collect { preferences ->
                 liveCaptionsController.setModelMirror(preferences.liveCaptionsModelMirror)
+                liveCaptionsController.setHuggingFaceToken(preferences.liveCaptionsHuggingFaceToken)
                 liveCaptionsController.setVerboseLogging(preferences.liveCaptionsVerboseLogging)
                 stateInternal.update { currentState ->
                     currentState.copy(preferences = preferences)
@@ -112,6 +118,21 @@ class SubtitlePreferencesViewModel(
             }
 
             is SubtitlePreferencesUiEvent.ImportLiveCaptionsModels -> importModels(action.treeUri)
+
+            is SubtitlePreferencesUiEvent.UpdateLiveCaptionsHuggingFaceToken -> updatePreferences {
+                it.copy(liveCaptionsHuggingFaceToken = action.value.trim())
+            }
+
+            is SubtitlePreferencesUiEvent.DownloadMlKitModel -> {
+                if (!state.value.mlKitDownloading) {
+                    stateInternal.update { it.copy(mlKitDownloading = true, mlKitFailed = false) }
+                    viewModelScope.launch {
+                        val ok = liveCaptionsController.downloadMlKitModel()
+                        stateInternal.update { it.copy(mlKitDownloading = false, mlKitFailed = !ok) }
+                        refreshLiveCaptionsModels()
+                    }
+                }
+            }
 
             is SubtitlePreferencesUiEvent.ToggleLiveCaptionsSpeculativeTranslation ->
                 updatePreferences {
@@ -261,6 +282,11 @@ data class SubtitlePreferencesUiState(
     val liveCaptionsImport: LiveCaptionsImportState? = null,
     /** Whether this build carries the optional CTranslate2 translator. */
     val isCTranslate2Available: Boolean = false,
+    /** Whether Google ML Kit's English → Persian model is downloaded (null: not checked yet). */
+    val mlKitReady: Boolean? = null,
+    val mlKitDownloading: Boolean = false,
+    /** The last ML Kit download from Settings failed. */
+    val mlKitFailed: Boolean = false,
 )
 
 sealed interface LiveCaptionsImportState {
@@ -280,6 +306,7 @@ sealed interface SubtitlePreferenceDialog {
     data object LiveCaptionsTranslatorDialog : SubtitlePreferenceDialog
     data object LiveCaptionsAsrEngineDialog : SubtitlePreferenceDialog
     data object LiveCaptionsCt2DirDialog : SubtitlePreferenceDialog
+    data object LiveCaptionsHfTokenDialog : SubtitlePreferenceDialog
 }
 
 sealed interface SubtitlePreferencesUiEvent {
@@ -310,5 +337,7 @@ sealed interface SubtitlePreferencesUiEvent {
         SubtitlePreferencesUiEvent
     data class UpdateLiveCaptionsCt2ModelDir(val value: String) : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptionsDeveloperEnglish : SubtitlePreferencesUiEvent
+    data class UpdateLiveCaptionsHuggingFaceToken(val value: String) : SubtitlePreferencesUiEvent
+    data object DownloadMlKitModel : SubtitlePreferencesUiEvent
     data object ToggleLiveCaptionsVerboseLogging : SubtitlePreferencesUiEvent
 }

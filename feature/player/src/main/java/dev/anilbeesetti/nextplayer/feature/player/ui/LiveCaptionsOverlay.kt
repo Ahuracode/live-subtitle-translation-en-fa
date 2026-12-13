@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,11 +96,14 @@ fun LiveCaptionsOverlay(
         }
     }
 
-    (status as? LiveCaptionsStatus.ModelsMissing)?.let { missing ->
+    // "Not now" only closes the dialog (until the player is opened again); it never turns the
+    // captions setting off (it used to call onDisable, which switched captions off for good)
+    var downloadPromptDismissed by rememberSaveable { mutableStateOf(false) }
+    (status as? LiveCaptionsStatus.ModelsMissing)?.takeIf { !downloadPromptDismissed }?.let { missing ->
         ModelDownloadDialog(
             missingBytes = missing.missingBytes,
             onDownload = controller::downloadModels,
-            onDismiss = onDisable,
+            onDismiss = { downloadPromptDismissed = true },
         )
     }
 
@@ -267,7 +271,7 @@ internal fun captionHint(
         }
 
         // their own error chips
-        is TranslatorStatus.LoadFailed, is TranslatorStatus.Failing -> null
+        is TranslatorStatus.LoadFailed, is TranslatorStatus.Failing, is TranslatorStatus.NotReady -> null
     }
 }
 
@@ -316,6 +320,10 @@ private fun statusText(status: LiveCaptionsStatus): String? = when (status) {
             status.detail.orEmpty(),
         )
 
+        LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED -> stringResource(
+            R.string.live_captions_error_mlkit_download,
+        )
+
         else -> stringResource(R.string.live_captions_error_load)
     }
 
@@ -325,6 +333,7 @@ private fun statusText(status: LiveCaptionsStatus): String? = when (status) {
 /** The translator's trouble, shown apart from the recognizer's status (which may say "listening"). */
 @Composable
 private fun translatorStatusText(status: TranslatorStatus): String? = when (status) {
+    is TranslatorStatus.NotReady -> stringResource(R.string.live_captions_error_mlkit_not_ready)
     is TranslatorStatus.LoadFailed -> stringResource(R.string.live_captions_error_translator_load)
     is TranslatorStatus.Failing -> stringResource(R.string.live_captions_error_translation)
     else -> null
@@ -468,7 +477,7 @@ private fun ModelDownloadDialog(missingBytes: Long, onDownload: () -> Unit, onDi
                     R.string.live_captions_download_message,
                     size(missingBytes),
                     size(groupBytes(ModelGroup.SPEECH)),
-                    size(groupBytes(ModelGroup.TRANSLATION)),
+                    size(ModelCatalog.MLKIT_APPROX_BYTES),
                 ),
             )
         },

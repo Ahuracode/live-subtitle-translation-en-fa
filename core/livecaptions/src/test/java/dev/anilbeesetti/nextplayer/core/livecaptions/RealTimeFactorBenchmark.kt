@@ -294,7 +294,7 @@ class RealTimeFactorBenchmark {
         if (only.isNotEmpty() && only != "both") return
         val pcm = clip()
         val (alone, _, _) = asrRun(
-            LiveCaptionsConfig(),
+            LiveCaptionsConfig(translatorBackend = TranslatorBackend.MARIAN_ONNX_CPU),
             pcm,
         )
         println("BENCH BOTH asr alone (app config) rtf=%.3f".format(alone))
@@ -322,7 +322,7 @@ class RealTimeFactorBenchmark {
                 }
             }.apply { start() }
             val (rtf, p95, max) = asrRun(
-                LiveCaptionsConfig(),
+                LiveCaptionsConfig(translatorBackend = TranslatorBackend.MARIAN_ONNX_CPU),
                 pcm,
                 stop,
             )

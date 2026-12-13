@@ -1236,6 +1236,12 @@ class PlayerService : MediaSessionService() {
                 .distinctUntilChanged()
                 .collect { liveCaptionsController.setModelMirror(it) }
         }
+        serviceScope.launch {
+            preferencesRepository.playerPreferences
+                .map { it.liveCaptionsHuggingFaceToken }
+                .distinctUntilChanged()
+                .collect { liveCaptionsController.setHuggingFaceToken(it) }
+        }
 
         try {
             mediaSession = MediaSession.Builder(
@@ -1856,11 +1862,13 @@ internal fun String.audioDecoderMode(): DecoderMode =
 
 private fun LiveCaptionsAsrEngine.toAsrBackend(): AsrBackend = when (this) {
     LiveCaptionsAsrEngine.AUTO -> AsrBackend.AUTO
+    LiveCaptionsAsrEngine.VOXNEXUS -> AsrBackend.VOXNEXUS_MNN
     LiveCaptionsAsrEngine.ZIPFORMER -> AsrBackend.SHERPA_ZIPFORMER
     LiveCaptionsAsrEngine.TINYASR -> AsrBackend.TINYASR
 }
 
 private fun LiveCaptionsTranslator.toBackend(): TranslatorBackend = when (this) {
+    LiveCaptionsTranslator.MLKIT -> TranslatorBackend.MLKIT
     LiveCaptionsTranslator.MARIAN_CPU -> TranslatorBackend.MARIAN_ONNX_CPU
     LiveCaptionsTranslator.MARIAN_NNAPI -> TranslatorBackend.MARIAN_ONNX_NNAPI
     LiveCaptionsTranslator.CTRANSLATE2 -> TranslatorBackend.CTRANSLATE2

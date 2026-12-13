@@ -3,6 +3,7 @@ package dev.anilbeesetti.nextplayer.core.livecaptions
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
@@ -10,11 +11,14 @@ import dev.anilbeesetti.nextplayer.core.common.logs.AppLog
 import dev.anilbeesetti.nextplayer.core.livecaptions.asr.AsrBackend
 import dev.anilbeesetti.nextplayer.core.livecaptions.asr.DeviceProfile
 import dev.anilbeesetti.nextplayer.core.livecaptions.audio.CaptionsAudioSink
+import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelCatalog
+import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelFile
 import dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelManager
 import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
 import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Stage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
+import dev.anilbeesetti.nextplayer.core.livecaptions.translate.MlKitTranslator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -150,10 +154,27 @@ class LiveCaptionsController(context: Context) {
         }
     }
 
-    /** Checks the installed models (logs each file), updates [modelsReady]; returns it. */
+    private val _mlKitReady = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * Whether Google ML Kit's English → Persian model is on the device (null: not checked yet).
+     * ML Kit downloads it from Google itself; the first screen and Settings offer the download.
+     */
+    val mlKitReady: StateFlow<Boolean?> = _mlKitReady.asStateFlow()
+
+    /**
+     * Checks the installed models (logs each file) and ML Kit's model, updates [modelsReady];
+     * returns it. ML Kit's state is read only off the main thread (its check blocks); on the main
+     * thread the last known state is used.
+     */
     fun checkModels(reason: String = "check"): Boolean {
         val lines = modelManager.describe()
-        val ready = modelManager.missing().isEmpty()
+        val filesReady = modelManager.missing().isEmpty()
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            _mlKitReady.value = runCatching { MlKitTranslator.isDownloaded() }.getOrDefault(false)
+        }
+        val mlKit = _mlKitReady.value
+        val ready = filesReady && mlKit != false
         logger.event(
             if (ready) CaptionsLogger.Level.INFO else CaptionsLogger.Level.WARN,
             CaptionsLogger.Event.MODELS_CHECKED,
@@ -165,9 +186,47 @@ class LiveCaptionsController(context: Context) {
                 "  $it",
             )
         }
+        logger.i(
+            Stage.MODELS,
+            "  Google ML Kit en→fa translation model: " +
+                when (mlKit) {
+                    true -> "downloaded"
+                    false -> "NOT downloaded"
+                    null -> "not checked yet"
+                },
+        )
         _modelsReady.value = ready
         return ready
     }
+
+    /** Which part of the required downloads a [ModelComponent] is. */
+    enum class ModelComponentId { VOXNEXUS, TINYASR, MLKIT }
+
+    /** One required download for the first screen: its size and whether it is installed. */
+    data class ModelComponent(val id: ModelComponentId, val bytes: Long, val installed: Boolean)
+
+    /** The required downloads, per model (reads file sizes: call off the main thread). */
+    fun modelComponents(): List<ModelComponent> {
+        fun files(list: List<ModelFile>) = ModelComponent(
+            if (list === ModelCatalog.VOXNEXUS_FILES) ModelComponentId.VOXNEXUS else ModelComponentId.TINYASR,
+            list.sumOf { it.downloadBytes },
+            list.all(modelManager::isInstalled),
+        )
+        return listOf(
+            files(ModelCatalog.VOXNEXUS_FILES),
+            files(listOf(ModelCatalog.ASR, ModelCatalog.VAD)),
+            ModelComponent(ModelComponentId.MLKIT, ModelCatalog.MLKIT_APPROX_BYTES, _mlKitReady.value == true),
+        )
+    }
+
+    private fun componentOf(file: ModelFile): ModelComponentId =
+        if (file in ModelCatalog.VOXNEXUS_FILES) ModelComponentId.VOXNEXUS else ModelComponentId.TINYASR
+
+    /** Whether Google Play services is installed (only to explain a failed ML Kit download). */
+    private fun hasPlayServices(): Boolean = runCatching {
+        appContext.packageManager.getPackageInfo("com.google.android.gms", 0)
+        true
+    }.getOrDefault(false)
 
     /** Device, OS, ABI and app version: the head of every exported log. */
     fun deviceInfo(): String {
@@ -227,7 +286,7 @@ class LiveCaptionsController(context: Context) {
         appendLine("Captions enabled: $enabled")
         appendLine("Status: ${status.value}")
         appendLine("Translator status: ${translatorStatus.value}")
-        appendLine("Translator backend: ${tuning.translatorBackend}")
+        appendLine("Translator backend (selected): ${tuning.translatorBackend}")
         appendLine("Speech recognizer: ${tuning.asrBackend}")
         appendLine(
             "Zipformer library (libsherpa-onnx-jni): " +
@@ -237,6 +296,8 @@ class LiveCaptionsController(context: Context) {
         appendLine("Speculative translation: ${tuning.speculativeTranslation}")
         appendLine("CT2 model dir set: ${tuning.ct2ModelDir.isNotBlank()}")
         appendLine("Model mirror set: ${modelManager.mirrorBaseUrl != null}")
+        appendLine("Hugging Face token set: ${modelManager.huggingFaceToken != null}")
+        appendLine("Google ML Kit en-fa model: ${_mlKitReady.value}")
         append("Verbose captions logging: ${logger.verbose}")
     }
 
@@ -418,6 +479,15 @@ class LiveCaptionsController(context: Context) {
     }
 
     /**
+     * Optional Hugging Face access token (Settings) of an account that was granted access to the
+     * gated VoxNexus repository: VoxNexus is then downloaded from Hugging Face instead of the
+     * project's GitHub release. Sent only to huggingface.co; never logged.
+     */
+    fun setHuggingFaceToken(token: String?) {
+        modelManager.huggingFaceToken = token?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
      * Translator backend and speculative translation from the user's settings. A running engine
      * is restarted (the models are loaded again) when they change.
      */
@@ -454,24 +524,64 @@ class LiveCaptionsController(context: Context) {
             fun report(status: LiveCaptionsStatus) {
                 synchronized(this@LiveCaptionsController) { if (isActive) setStatus(status) }
             }
+            val mlKitTodo = _mlKitReady.value != true && !MlKitTranslator.isDownloaded()
+            val mlKitBytes = if (mlKitTodo) ModelCatalog.MLKIT_APPROX_BYTES else 0L
             report(
                 LiveCaptionsStatus.Downloading(
                     0,
-                    modelManager.missingDownloadBytes(),
+                    modelManager.missingDownloadBytes() + mlKitBytes,
                 ),
             )
             try {
+                var item: String? = null
+                var filesTotal = 0L
                 modelManager.downloadMissing(
                     onProgress = { done, all ->
+                        filesTotal = all
                         report(
                             LiveCaptionsStatus.Downloading(
                                 done,
-                                all,
+                                all + mlKitBytes,
+                                item,
                             ),
                         )
                     },
                     isCancelled = { !isActive },
+                    onItem = { file -> item = componentOf(file).name },
                 )
+                if (mlKitTodo && isActive) {
+                    // ML Kit downloads from Google itself and reports no progress
+                    report(
+                        LiveCaptionsStatus.Downloading(
+                            filesTotal,
+                            filesTotal + mlKitBytes,
+                            ModelComponentId.MLKIT.name,
+                        ),
+                    )
+                    logger.i(Stage.MODELS, "downloading the Google ML Kit en→fa model from Google")
+                    try {
+                        MlKitTranslator.download()
+                        _mlKitReady.value = true
+                        logger.i(Stage.MODELS, "Google ML Kit en→fa model downloaded")
+                    } catch (e: MlKitTranslator.ModelUnavailableException) {
+                        val playServices = hasPlayServices()
+                        logger.e(
+                            Stage.MODELS,
+                            "Google ML Kit model download failed (Google Play services " +
+                                "${if (playServices) "installed" else "MISSING"})",
+                            e,
+                        )
+                        _mlKitReady.value = false
+                        checkModels("ML Kit download failed")
+                        report(
+                            LiveCaptionsStatus.Error(
+                                LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED,
+                                (if (playServices) "" else "no Google Play services; ") + e.message,
+                            ),
+                        )
+                        return@launch
+                    }
+                }
                 if (isActive) onModelsChanged()
             } catch (e: ModelManager.InsufficientSpaceException) {
                 logger.e(
@@ -623,6 +733,38 @@ class LiveCaptionsController(context: Context) {
         }
     }
 
+    /**
+     * Downloads only Google ML Kit's English → Persian model (Settings), from Google. Returns
+     * whether it is on the device afterwards; a failure is logged and shown as
+     * [LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED].
+     */
+    suspend fun downloadMlKitModel(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            logger.i(Stage.MODELS, "downloading the Google ML Kit en→fa model from Google (settings)")
+            MlKitTranslator.download()
+            _mlKitReady.value = true
+            onModelsChanged()
+            true
+        } catch (e: MlKitTranslator.ModelUnavailableException) {
+            val playServices = hasPlayServices()
+            logger.e(
+                Stage.MODELS,
+                "Google ML Kit model download failed (Google Play services " +
+                    "${if (playServices) "installed" else "MISSING"})",
+                e,
+            )
+            _mlKitReady.value = false
+            checkModels("ML Kit download failed")
+            setStatus(
+                LiveCaptionsStatus.Error(
+                    LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED,
+                    (if (playServices) "" else "no Google Play services; ") + e.message,
+                ),
+            )
+            false
+        }
+    }
+
     /** Frees the disk space of the downloaded models; returns once they are deleted. */
     suspend fun deleteModels() {
         val closing = synchronized(this) {
@@ -633,14 +775,17 @@ class LiveCaptionsController(context: Context) {
         closing?.join()
         withContext(Dispatchers.IO) {
             modelManager.deleteAll()
+            MlKitTranslator.delete()
             checkModels("models deleted")
         }
         synchronized(this) { if (enabled) startIfPossible() }
     }
 
-    fun missingDownloadBytes(): Long = modelManager.missingDownloadBytes()
+    /** Bytes still to download, ML Kit's model (approximate) included when it is missing. */
+    fun missingDownloadBytes(): Long = modelManager.missingDownloadBytes() +
+        if (_mlKitReady.value == false) ModelCatalog.MLKIT_APPROX_BYTES else 0L
 
-    val totalDownloadBytes: Long get() = modelManager.totalDownloadBytes
+    val totalDownloadBytes: Long get() = modelManager.totalDownloadBytes + ModelCatalog.MLKIT_APPROX_BYTES
 
     /** The player moved to another media item: its captions and language start fresh. */
     fun onMediaItemChanged() {
@@ -673,7 +818,13 @@ class LiveCaptionsController(context: Context) {
             )
             return
         }
-        val missing = modelManager.missingDownloadBytes()
+        // ML Kit's model counts only when ML Kit is the translator (no other is used in its place)
+        val missing = modelManager.missingDownloadBytes() +
+            if (tuning.translatorBackend == TranslatorBackend.MLKIT && _mlKitReady.value == false) {
+                ModelCatalog.MLKIT_APPROX_BYTES
+            } else {
+                0L
+            }
         if (missing > 0) {
             if (downloadJob?.isActive !=
                 true
@@ -690,8 +841,18 @@ class LiveCaptionsController(context: Context) {
                 error,
             )
         }
+        // CTranslate2 chosen in an earlier version but not in this build: said in the log and in
+        // Settings, and the translator status names the backend that really runs (ML Kit)
+        val translatorBackend = if (tuning.translatorBackend == TranslatorBackend.CTRANSLATE2 &&
+            !isCTranslate2Available
+        ) {
+            logger.w(Stage.TRANSLATOR, "CTranslate2 is not in this build: using Google ML Kit")
+            TranslatorBackend.MLKIT
+        } else {
+            tuning.translatorBackend
+        }
         val config = LiveCaptionsConfig(
-            translatorBackend = tuning.translatorBackend,
+            translatorBackend = translatorBackend,
             asrBackend = tuning.asrBackend,
             ct2ModelDir = tuning.ct2ModelDir,
             speculativeTranslation = tuning.speculativeTranslation,
@@ -701,6 +862,7 @@ class LiveCaptionsController(context: Context) {
                 modelManager.modelFiles(),
                 config,
                 log,
+                mlKit = { MlKitTranslator.load() },
             ),
             subtitles = subtitles,
             config = config,
@@ -776,7 +938,7 @@ class LiveCaptionsController(context: Context) {
 
 /** User settings that change how captions are translated (see [LiveCaptionsController.setTuning]). */
 data class LiveCaptionsTuning(
-    val translatorBackend: TranslatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
+    val translatorBackend: TranslatorBackend = TranslatorBackend.MLKIT,
     /** Speech recognizer; [AsrBackend.AUTO] lets the device profile decide. */
     val asrBackend: AsrBackend = AsrBackend.AUTO,
     /** CTranslate2 model directory, for [TranslatorBackend.CTRANSLATE2]. */

@@ -7,7 +7,12 @@ sealed interface LiveCaptionsStatus {
     /** Some models are not on the device yet; the user must agree to download them first. */
     data class ModelsMissing(val missingBytes: Long) : LiveCaptionsStatus
 
-    data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : LiveCaptionsStatus
+    /** [item]: what is being downloaded now (a model name), null when unknown. */
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val item: String? = null,
+    ) : LiveCaptionsStatus
 
     data object Loading : LiveCaptionsStatus
 
@@ -30,6 +35,12 @@ sealed interface LiveCaptionsStatus {
 
         /** Models picked from the device did not match the expected files. */
         IMPORT_FAILED,
+
+        /**
+         * ML Kit could not download its English → Persian model from Google (no connection to
+         * Google's servers, or no Google Play services); detail says why.
+         */
+        TRANSLATOR_DOWNLOAD_FAILED,
     }
 }
 
@@ -46,6 +57,12 @@ sealed interface TranslatorStatus {
 
     /** Loaded; [label] names the engine and execution provider, such as "marian-onnx/cpu". */
     data class Ready(val label: String) : TranslatorStatus
+
+    /**
+     * The translator's model is not on the device (ML Kit's English → Persian model not
+     * downloaded): no Persian captions until it is; there is no fallback translator.
+     */
+    data class NotReady(val detail: String?) : TranslatorStatus
 
     /** The translation model could not be loaded: no Persian captions at all. */
     data class LoadFailed(val detail: String?) : TranslatorStatus

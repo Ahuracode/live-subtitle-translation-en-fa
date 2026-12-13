@@ -158,6 +158,8 @@ class EndToEndCoverageTest {
         )
         val subtitles = SubtitleManager()
         val config = LiveCaptionsConfig(
+            // ML Kit is Android-only: the host measures with Marian (the developer translator)
+            translatorBackend = TranslatorBackend.MARIAN_ONNX_CPU,
             asrBackend = engineUnderTest,
             asrThreadsOverride = threadsUnderTest,
         )

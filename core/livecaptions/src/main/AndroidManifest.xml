@@ -2,4 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Models are downloaded once, on the user's request; audio never leaves the device. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to tell the user why Google ML Kit's translation model could not be downloaded
+         (no Google Play services on the phone). -->
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
 </manifest>

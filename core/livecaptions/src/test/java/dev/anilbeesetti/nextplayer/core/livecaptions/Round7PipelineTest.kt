@@ -350,9 +350,29 @@ class Round7PipelineTest {
     // ---- VoxNexus model files ----
 
     @Test
-    fun voxNexusWeightsAreNeverPartOfTheDefaultDownload() {
-        assertTrue(ModelCatalog.ALL.none { it.fileName.startsWith(ModelCatalog.VOXNEXUS_DIR) })
-        assertTrue(ModelCatalog.VOXNEXUS_FILES.filter { it.fileName.endsWith(".mnn") }.all { it.requiresAuth })
+    fun voxNexusComesFromTheProjectReleaseOrHuggingFaceWithAToken() {
+        // round 7 decision: VoxNexus is the default recognizer and a required download, from the
+        // project's GitHub release (copied there by CI with LICENSE and NOTICE)
+        assertTrue(ModelCatalog.VOXNEXUS_FILES.all { it in ModelCatalog.ALL })
+        assertTrue(ModelCatalog.VOXNEXUS_FILES.all { it.url.startsWith(ModelCatalog.VOXNEXUS_RELEASE + "/") })
+        assertTrue(ModelCatalog.VOXNEXUS_FILES.any { it.fileName.endsWith("/LICENSE") })
+        assertTrue(ModelCatalog.VOXNEXUS_FILES.any { it.fileName.endsWith("/NOTICE") })
+        // Marian and the Zipformer are no longer downloaded
+        assertTrue(ModelCatalog.ALL.none { it in ModelCatalog.MARIAN_FILES || it in ModelCatalog.SHERPA_FILES })
+        val dir = Files.createTempDirectory("vox").toFile()
+        try {
+            val manager = ModelManager(dir)
+            val encoder = ModelCatalog.VOXNEXUS_FILES.first()
+            assertEquals(encoder.url, manager.urlFor(encoder))
+            manager.huggingFaceToken = "hf_test"
+            assertTrue(manager.urlFor(encoder).startsWith(ModelCatalog.VOXNEXUS_REPO + "/resolve/"))
+            // files without a Hugging Face URL keep their own
+            assertEquals(ModelCatalog.ASR.url, manager.urlFor(ModelCatalog.ASR))
+            manager.mirrorBaseUrl = "https://mirror.example/m"
+            assertEquals("https://mirror.example/m/${encoder.fileName}", manager.urlFor(encoder))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test

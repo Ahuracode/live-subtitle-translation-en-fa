@@ -374,7 +374,11 @@ private fun SubtitlePreferencesScreenContent(
                             onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
                         },
                     ) {
-                        items(LiveCaptionsTranslator.entries.toTypedArray()) { translator ->
+                        // CTranslate2 is offered only in builds that carry it (no fake choice)
+                        val translators = LiveCaptionsTranslator.entries.filter {
+                            it != LiveCaptionsTranslator.CTRANSLATE2 || state.isCTranslate2Available
+                        }
+                        items(translators.toTypedArray()) { translator ->
                             RadioTextButton(
                                 text = stringResource(translator.labelRes()),
                                 selected = translator == state.preferences.liveCaptionsTranslator,
@@ -389,6 +393,19 @@ private fun SubtitlePreferencesScreenContent(
                             )
                         }
                     }
+                }
+
+                SubtitlePreferenceDialog.LiveCaptionsHfTokenDialog -> {
+                    LiveCaptionsHfTokenDialog(
+                        current = state.preferences.liveCaptionsHuggingFaceToken,
+                        onDismiss = {
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                        onDone = {
+                            onAction(SubtitlePreferencesUiEvent.UpdateLiveCaptionsHuggingFaceToken(it))
+                            onAction(SubtitlePreferencesUiEvent.ShowDialog(value = null))
+                        },
+                    )
                 }
 
                 SubtitlePreferenceDialog.LiveCaptionsCt2DirDialog -> {
@@ -461,11 +478,13 @@ private val LIVE_CAPTION_COLORS = listOf(
 
 private fun LiveCaptionsAsrEngine.labelRes(): Int = when (this) {
     LiveCaptionsAsrEngine.AUTO -> R.string.live_captions_asr_engine_auto
+    LiveCaptionsAsrEngine.VOXNEXUS -> R.string.live_captions_asr_engine_voxnexus
     LiveCaptionsAsrEngine.ZIPFORMER -> R.string.live_captions_asr_engine_zipformer
     LiveCaptionsAsrEngine.TINYASR -> R.string.live_captions_asr_engine_tinyasr
 }
 
 private fun LiveCaptionsTranslator.labelRes(): Int = when (this) {
+    LiveCaptionsTranslator.MLKIT -> R.string.live_captions_translator_mlkit
     LiveCaptionsTranslator.MARIAN_CPU -> R.string.live_captions_translator_marian_cpu
     LiveCaptionsTranslator.MARIAN_NNAPI -> R.string.live_captions_translator_marian_nnapi
     LiveCaptionsTranslator.CTRANSLATE2 -> R.string.live_captions_translator_ct2
@@ -579,7 +598,33 @@ private fun LiveCaptionsPreferences(
                 )
             },
         )
-        if (translator == LiveCaptionsTranslator.CTRANSLATE2) {
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_mlkit_model),
+            description = when {
+                state.mlKitDownloading -> stringResource(
+                    R.string.live_captions_setup_downloading_item,
+                    stringResource(R.string.live_captions_mlkit_model),
+                )
+
+                state.mlKitFailed -> stringResource(R.string.live_captions_error_mlkit_download)
+
+                state.mlKitReady == true -> stringResource(R.string.live_captions_mlkit_model_ready)
+
+                state.mlKitReady == null -> stringResource(R.string.live_captions_mlkit_model_checking)
+
+                else -> stringResource(
+                    R.string.live_captions_mlkit_model_missing,
+                    android.text.format.Formatter.formatShortFileSize(
+                        context,
+                        dev.anilbeesetti.nextplayer.core.livecaptions.download.ModelCatalog.MLKIT_APPROX_BYTES,
+                    ),
+                )
+            },
+            icon = NextIcons.Language,
+            enabled = state.mlKitReady != true && !state.mlKitDownloading,
+            onClick = { onAction(SubtitlePreferencesUiEvent.DownloadMlKitModel) },
+        )
+        if (translator == LiveCaptionsTranslator.CTRANSLATE2 && state.isCTranslate2Available) {
             ClickablePreferenceItem(
                 title = stringResource(id = R.string.live_captions_ct2_dir),
                 description = prefs.liveCaptionsCt2ModelDir.ifBlank {
@@ -596,6 +641,24 @@ private fun LiveCaptionsPreferences(
                 },
             )
         }
+        ClickablePreferenceItem(
+            title = stringResource(id = R.string.live_captions_hf_token),
+            description = stringResource(
+                if (prefs.liveCaptionsHuggingFaceToken.isBlank()) {
+                    R.string.live_captions_hf_token_none
+                } else {
+                    R.string.live_captions_hf_token_set
+                },
+            ),
+            icon = NextIcons.Network,
+            onClick = {
+                onAction(
+                    SubtitlePreferencesUiEvent.ShowDialog(
+                        SubtitlePreferenceDialog.LiveCaptionsHfTokenDialog,
+                    ),
+                )
+            },
+        )
         val mirror = prefs.liveCaptionsModelMirror
         ClickablePreferenceItem(
             title = stringResource(id = R.string.live_captions_mirror),
@@ -723,6 +786,37 @@ private fun LiveCaptionsMirrorDialog(
             DoneButton(
                 enabled = valid,
                 onClick = { onDone(url) },
+            )
+        },
+        dismissButton = { CancelButton(onClick = onDismiss) },
+    )
+}
+
+@Composable
+private fun LiveCaptionsHfTokenDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onDone: (String) -> Unit,
+) {
+    var token by rememberSaveable { mutableStateOf(current) }
+    NextDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.live_captions_hf_token)) },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = stringResource(R.string.live_captions_hf_token_desc))
+                NextOutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            DoneButton(
+                enabled = token.isBlank() || token.trim().startsWith("hf_"),
+                onClick = { onDone(token) },
             )
         },
         dismissButton = { CancelButton(onClick = onDismiss) },

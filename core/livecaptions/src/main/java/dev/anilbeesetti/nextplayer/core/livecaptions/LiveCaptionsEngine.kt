@@ -984,7 +984,13 @@ class LiveCaptionsEngine(
                 "translator load failed: no Persian captions",
                 t,
             )
-            onTranslatorStatus(TranslatorStatus.LoadFailed(t.message ?: t.javaClass.simpleName))
+            onTranslatorStatus(
+                if (t is TranslatorUnavailableException) {
+                    TranslatorStatus.NotReady(t.message)
+                } else {
+                    TranslatorStatus.LoadFailed(t.message ?: t.javaClass.simpleName)
+                },
+            )
             null
         }
         var metricsAt = System.nanoTime()

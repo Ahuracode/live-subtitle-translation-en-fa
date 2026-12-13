@@ -88,11 +88,19 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
     LaunchedEffect(preferences.liveCaptionsModelMirror) {
         controller.setModelMirror(preferences.liveCaptionsModelMirror)
     }
+    LaunchedEffect(preferences.liveCaptionsHuggingFaceToken) {
+        controller.setHuggingFaceToken(preferences.liveCaptionsHuggingFaceToken)
+    }
     val status by controller.status.collectAsStateWithLifecycle()
+    val mlKitReady by controller.mlKitReady.collectAsStateWithLifecycle()
     var missingBytes by remember { mutableStateOf(controller.totalDownloadBytes) }
-    LaunchedEffect(status) {
-        missingBytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            controller.missingDownloadBytes()
+    var components by remember {
+        mutableStateOf<List<LiveCaptionsController.ModelComponent>>(emptyList())
+    }
+    LaunchedEffect(status, mlKitReady) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            missingBytes = controller.missingDownloadBytes()
+            components = controller.modelComponents()
         }
     }
     var confirmDownload by rememberSaveable { mutableStateOf(false) }
@@ -124,6 +132,7 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
     val downloading = status as? LiveCaptionsStatus.Downloading
     val error = (status as? LiveCaptionsStatus.Error)?.takeIf {
         it.reason == LiveCaptionsStatus.Reason.DOWNLOAD_FAILED ||
+            it.reason == LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED ||
             it.reason == LiveCaptionsStatus.Reason.INTEGRITY_CHECK_FAILED ||
             it.reason == LiveCaptionsStatus.Reason.NOT_ENOUGH_SPACE
     }
@@ -154,11 +163,47 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
                 ),
                 style = MaterialTheme.typography.bodyLarge,
             )
+            // per model: what it is, its size, whether it is installed, and its license
+            components.forEach { component ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            component.id.titleRes(),
+                            size(component.bytes),
+                        ) + if (component.installed) {
+                            "  " + stringResource(R.string.live_captions_setup_installed)
+                        } else {
+                            ""
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = stringResource(component.id.licenseRes()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Text(
                 text = stringResource(R.string.live_captions_setup_files),
                 style = MaterialTheme.typography.bodySmall,
             )
             if (downloading != null) {
+                downloading.item?.let { item ->
+                    runCatching { LiveCaptionsController.ModelComponentId.valueOf(item) }.getOrNull()
+                        ?.let { id ->
+                            Text(
+                                text = stringResource(
+                                    R.string.live_captions_setup_downloading_item,
+                                    stringResource(id.titleRes(), size(components.firstOrNull { it.id == id }?.bytes ?: 0L)),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                }
                 val percent = if (downloading.totalBytes > 0) {
                     downloading.downloadedBytes.toFloat() / downloading.totalBytes
                 } else {
@@ -191,6 +236,9 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
 
                                     LiveCaptionsStatus.Reason.NOT_ENOUGH_SPACE ->
                                         R.string.live_captions_error_space
+
+                                    LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED ->
+                                        R.string.live_captions_error_mlkit_download
 
                                     else -> R.string.live_captions_error_download
                                 },
@@ -299,4 +347,16 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
             },
         )
     }
+}
+
+private fun LiveCaptionsController.ModelComponentId.titleRes(): Int = when (this) {
+    LiveCaptionsController.ModelComponentId.VOXNEXUS -> R.string.live_captions_setup_component_voxnexus
+    LiveCaptionsController.ModelComponentId.TINYASR -> R.string.live_captions_setup_component_tinyasr
+    LiveCaptionsController.ModelComponentId.MLKIT -> R.string.live_captions_setup_component_mlkit
+}
+
+private fun LiveCaptionsController.ModelComponentId.licenseRes(): Int = when (this) {
+    LiveCaptionsController.ModelComponentId.VOXNEXUS -> R.string.live_captions_license_voxnexus
+    LiveCaptionsController.ModelComponentId.TINYASR -> R.string.live_captions_license_tinyasr
+    LiveCaptionsController.ModelComponentId.MLKIT -> R.string.live_captions_license_mlkit
 }

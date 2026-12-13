@@ -29,66 +29,64 @@ object ModelCatalog {
         "https://huggingface.co/brady-pplx/sherpa-onnx-online-punct-en-2024-08-06/resolve/$PUNCT_REVISION"
 
     /**
-     * VoxNexus-ASR-en-24M-v1, streaming, 8-bit MNN weights (the mnn/ folder of the model repo).
-     * NOT part of [ALL]: the repository is gated (each downloader accepts the VoxNexus ASR
-     * Community License 1.0 on Hugging Face; free for personal / non-commercial use, commercial
-     * use needs a free registration) and its license is not GPL, so the weights are never in the
-     * app or this repository. Downloaded on request with a Hugging Face token that was granted
-     * access, or from a mirror (the license allows redistribution with its LICENSE and NOTICE).
+     * VoxNexus-ASR-en-24M-v1, streaming, 8-bit MNN weights (the mnn/ folder of the model repo):
+     * the default recognizer, part of [ALL]. The Hugging Face repository is gated (VoxNexus ASR
+     * Community License; free for personal / non-commercial use, commercial use needs a free
+     * registration) and the license is not GPL, so the weights are never in the APK or in git.
+     * The license allows redistribution together with its LICENSE and NOTICE, so the project's
+     * CI copies the files (with LICENSE and NOTICE) to the GitHub release [VOXNEXUS_RELEASE_TAG]
+     * (.github/workflows/voxnexus-models.yaml) and the app downloads them from there by default.
+     * With a Hugging Face token of an account that was granted access (Settings), they come from
+     * Hugging Face itself ([ModelFile.authUrl]). Every source is checked against the same
+     * pinned SHA-256.
      */
     private const val VOXNEXUS_REVISION = "4e25a9508c73841d9cf364dc3e807095a3cc2410"
     const val VOXNEXUS_REPO = "https://huggingface.co/voxnexusai/VoxNexus-ASR-en-24M-v1"
-    private const val VOXNEXUS = "$VOXNEXUS_REPO/resolve/$VOXNEXUS_REVISION"
+    private const val VOXNEXUS_HF = "$VOXNEXUS_REPO/resolve/$VOXNEXUS_REVISION"
+    const val VOXNEXUS_RELEASE_TAG = "models-voxnexus-en-24m-v1"
+    const val VOXNEXUS_RELEASE =
+        "https://github.com/Ahuracode/live-subtitle-translation-en-fa/releases/download/$VOXNEXUS_RELEASE_TAG"
     const val VOXNEXUS_DIR = "voxnexus-en-24M-mnn"
     const val VOXNEXUS_LICENSE_URL = "$VOXNEXUS_REPO/blob/$VOXNEXUS_REVISION/LICENSE"
 
     /**
-     * SHA-256 pinned from the repository's mnn/SHA256SUMS at [VOXNEXUS_REVISION] (checked
-     * against the downloaded files, 2026-12-13). Nothing unverified is ever installed.
+     * [hfPath]: path in the Hugging Face repository; the release has the same files flat
+     * (encoder.mnn, ..., LICENSE, NOTICE). SHA-256 pinned from the repository's mnn/SHA256SUMS
+     * at [VOXNEXUS_REVISION] (checked against the downloaded files, 2026-12-13).
      */
-    private fun voxnexus(name: String, bytes: Long, sha256: String) = ModelFile(
-        group = ModelGroup.SPEECH,
-        url = "$VOXNEXUS/mnn/$name",
-        fileName = "$VOXNEXUS_DIR/$name",
-        downloadBytes = bytes,
-        downloadSha256 = sha256,
-        gzip = false,
-        installedBytes = bytes,
-        installedSha256 = sha256,
-        requiresAuth = true,
-    )
+    private fun voxnexus(hfPath: String, bytes: Long, sha256: String): ModelFile {
+        val name = hfPath.substringAfterLast('/')
+        return ModelFile(
+            group = ModelGroup.SPEECH,
+            url = "$VOXNEXUS_RELEASE/$name",
+            fileName = "$VOXNEXUS_DIR/$name",
+            downloadBytes = bytes,
+            downloadSha256 = sha256,
+            gzip = false,
+            installedBytes = bytes,
+            installedSha256 = sha256,
+            authUrl = "$VOXNEXUS_HF/$hfPath",
+        )
+    }
 
     val VOXNEXUS_FILES = listOf(
-        voxnexus("encoder.mnn", 25_921_988, "f3bf3f06d70d7c895011616568ca83b51547da75b25cd115772fa3fa160c5d8b"),
-        voxnexus("decoder.mnn", 1_912_160, "09bf6397540b97883a6999c6ad31d0d6000ffb33e7b98688f866c7548b10ebac"),
-        voxnexus("joiner.mnn", 399_168, "df67b4845cb4c5201ef694769efd81e83d16f52c7fd6f5aaed552e040bc6275b"),
-        voxnexus("tokens.txt", 7_874, "c3a1239dd3078f0fed1104c6cc51c2eccfcfec0a0b7db1bf5097cc30acdd889a"),
+        voxnexus("mnn/encoder.mnn", 25_921_988, "f3bf3f06d70d7c895011616568ca83b51547da75b25cd115772fa3fa160c5d8b"),
+        voxnexus("mnn/decoder.mnn", 1_912_160, "09bf6397540b97883a6999c6ad31d0d6000ffb33e7b98688f866c7548b10ebac"),
+        voxnexus("mnn/joiner.mnn", 399_168, "df67b4845cb4c5201ef694769efd81e83d16f52c7fd6f5aaed552e040bc6275b"),
+        voxnexus("mnn/tokens.txt", 7_874, "c3a1239dd3078f0fed1104c6cc51c2eccfcfec0a0b7db1bf5097cc30acdd889a"),
         // the license and notice travel with the weights (VoxNexus ASR Community License 4.1)
-        ModelFile(
-            group = ModelGroup.SPEECH,
-            url = "$VOXNEXUS/LICENSE",
-            fileName = "$VOXNEXUS_DIR/LICENSE",
-            downloadBytes = 16_095,
-            downloadSha256 = "bfb82ba15498d92223ee4503e5a1d3538a6eda7fb5725fa9ea79b38c5c92c9ef",
-            gzip = false,
-            installedBytes = 16_095,
-            installedSha256 = "bfb82ba15498d92223ee4503e5a1d3538a6eda7fb5725fa9ea79b38c5c92c9ef",
-            ),
-        ModelFile(
-            group = ModelGroup.SPEECH,
-            url = "$VOXNEXUS/NOTICE",
-            fileName = "$VOXNEXUS_DIR/NOTICE",
-            downloadBytes = 1_017,
-            downloadSha256 = "81f61e4fe4d41fa73bfc696eefd791d552f9cfcb9eba0c72d7f5bdc1381a0633",
-            gzip = false,
-            installedBytes = 1_017,
-            installedSha256 = "81f61e4fe4d41fa73bfc696eefd791d552f9cfcb9eba0c72d7f5bdc1381a0633",
-            requiresAuth = true,
-        ),
+        voxnexus("LICENSE", 16_095, "bfb82ba15498d92223ee4503e5a1d3538a6eda7fb5725fa9ea79b38c5c92c9ef"),
+        voxnexus("NOTICE", 1_017, "81f61e4fe4d41fa73bfc696eefd791d552f9cfcb9eba0c72d7f5bdc1381a0633"),
     )
 
     /** Whether every VoxNexus file has a pinned hash (see [VOXNEXUS_FILES]). */
     val VOXNEXUS_PINNED: Boolean get() = VOXNEXUS_FILES.all { it.installedSha256.length == 64 }
+
+    /**
+     * Approximate download of Google ML Kit's English → Persian translation model (ML Kit does
+     * not report it; ~30 MB), downloaded by ML Kit itself from Google's servers.
+     */
+    const val MLKIT_APPROX_BYTES = 30L * 1024 * 1024
 
     /** Directory of the Zipformer recognizer (and its punct/ model) in the models directory. */
     const val SHERPA_DIR = "zipformer-en-20M"
@@ -201,10 +199,25 @@ object ModelCatalog {
         ),
     )
 
+    /**
+     * The required downloads (the first screen installs them): VoxNexus-ASR-en-24M (default
+     * recognizer) and tinyasr with its VAD (the fallback recognizer). The translator is Google
+     * ML Kit, whose model ML Kit downloads itself from Google (not a file of this catalog).
+     */
     val ALL: List<ModelFile> = listOf(
         ASR,
         VAD,
-    ) + SHERPA_FILES + MARIAN_FILES
+    ) + VOXNEXUS_FILES
+
+    /**
+     * Files the app knows but does not download: the Zipformer-20M recognizer (comparison only;
+     * its runtime is not in default builds) and Marian (developer translator). They can be
+     * imported from a folder and are kept if already installed (no orphan deletion).
+     */
+    val OPTIONAL: List<ModelFile> = SHERPA_FILES + MARIAN_FILES
+
+    /** Every file the app may use: [ALL] and [OPTIONAL]. */
+    val KNOWN: List<ModelFile> = ALL + OPTIONAL
 }
 
 enum class ModelGroup { SPEECH, TRANSLATION }
@@ -222,6 +235,11 @@ data class ModelFile(
     val installedSha256: String,
     /** Served only to an authenticated account (a gated Hugging Face repository). */
     val requiresAuth: Boolean = false,
+    /**
+     * Upstream URL used instead of [url] when the user set a Hugging Face token (the gated
+     * VoxNexus repository); null: none.
+     */
+    val authUrl: String? = null,
 ) {
     /**
      * Path of the file as published, relative to a mirror's base URL: the same layout as the

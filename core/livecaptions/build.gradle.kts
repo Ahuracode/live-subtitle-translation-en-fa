@@ -176,6 +176,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.onnxruntime.android)
+    // Google ML Kit on-device translation (EN -> FA), the default translator. Proprietary
+    // (Google APIs Terms); its model is downloaded from Google by RemoteModelManager.
+    implementation(libs.mlkit.translate)
 
     // Koin
     implementation(libs.koin.core)

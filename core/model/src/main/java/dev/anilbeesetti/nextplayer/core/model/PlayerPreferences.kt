@@ -77,10 +77,15 @@ data class PlayerPreferences(
     val liveCaptionsOffsetY: Float = DEFAULT_LIVE_CAPTIONS_OFFSET_Y,
     // Base URL of a mirror for the caption models (blank: the upstream hosts).
     val liveCaptionsModelMirror: String = "",
+    // Optional Hugging Face read token (an account with access to the gated VoxNexus model):
+    // VoxNexus is then downloaded from Hugging Face instead of the project's GitHub release.
+    val liveCaptionsHuggingFaceToken: String = "",
     // Translate the sentence being spoken and show a Persian draft before it is final.
     val liveCaptionsSpeculativeTranslation: Boolean = true,
-    val liveCaptionsTranslator: LiveCaptionsTranslator = LiveCaptionsTranslator.MARIAN_CPU,
-    // Speech recognizer: automatic (default), Zipformer or tinyasr.
+    // Translator: Google ML Kit by default since round 7. Stored preferences omit defaults, so
+    // installs that never picked a translator get ML Kit; an explicit earlier choice is kept.
+    val liveCaptionsTranslator: LiveCaptionsTranslator = LiveCaptionsTranslator.MLKIT,
+    // Speech recognizer: automatic (default: VoxNexus when downloaded), VoxNexus, Zipformer or tinyasr.
     val liveCaptionsAsrEngine: LiveCaptionsAsrEngine = LiveCaptionsAsrEngine.AUTO,
     // CTranslate2 model folder (absolute path), for LiveCaptionsTranslator.CTRANSLATE2.
     val liveCaptionsCt2ModelDir: String = "",

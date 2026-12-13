@@ -134,6 +134,15 @@ android {
             // Picnic signature data from Bouncy Castle; SSH never negotiates Picnic.
             excludes.add("/org/bouncycastle/pqc/legacy/picnic/**")
         }
+        jniLibs {
+            // sherpa-onnx (Zipformer-20M, 26.5 MB with its static ONNX Runtime) was only kept to
+            // compare recognizers: VoxNexus (MNN) is the default and tinyasr the fallback. Left
+            // out unless -Plivecaptions.sherpa=true; the app then reports the Zipformer as
+            // unavailable (native library missing) and never selects it.
+            if (providers.gradleProperty("livecaptions.sherpa").orNull != "true") {
+                excludes.add("**/libsherpa-onnx-jni.so")
+            }
+        }
     }
 
     dependenciesInfo {

@@ -241,7 +241,7 @@ class NativePipelineIntegrationTest {
         assumeFixture("fa_refs.txt")
         val factory = NativeEngineFactory(
             models,
-            LiveCaptionsConfig(),
+            LiveCaptionsConfig(translatorBackend = TranslatorBackend.MARIAN_ONNX_CPU),
         )
         factory.createRecognizer().use { recognizer ->
             recognizer.prepareCurrentThread()
@@ -350,7 +350,7 @@ class NativePipelineIntegrationTest {
         val engine = LiveCaptionsEngine(
             NativeEngineFactory(
                 models,
-                LiveCaptionsConfig(),
+                LiveCaptionsConfig(translatorBackend = TranslatorBackend.MARIAN_ONNX_CPU),
             ),
             subtitles,
             log = {
@@ -464,7 +464,7 @@ class NativePipelineIntegrationTest {
         val engine = LiveCaptionsEngine(
             NativeEngineFactory(
                 models,
-                LiveCaptionsConfig(),
+                LiveCaptionsConfig(translatorBackend = TranslatorBackend.MARIAN_ONNX_CPU),
             ),
             subtitles,
             perf = { println("perf: $it") },
