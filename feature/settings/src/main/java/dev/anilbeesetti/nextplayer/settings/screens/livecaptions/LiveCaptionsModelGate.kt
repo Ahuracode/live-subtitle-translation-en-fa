@@ -93,6 +93,7 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
     }
     val status by controller.status.collectAsStateWithLifecycle()
     val mlKitReady by controller.mlKitReady.collectAsStateWithLifecycle()
+    val mlKitFailure by controller.mlKitFailure.collectAsStateWithLifecycle()
     var missingBytes by remember { mutableStateOf(controller.totalDownloadBytes) }
     var components by remember {
         mutableStateOf<List<LiveCaptionsController.ModelComponent>>(emptyList())
@@ -246,6 +247,14 @@ private fun ModelSetupScreen(controller: LiveCaptionsController) {
                             ),
                         color = MaterialTheme.colorScheme.error,
                     )
+                    if (error.reason == LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED) {
+                        MlKitFailureDetail(mlKitFailure)
+                    } else if (!error.detail.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(R.string.live_captions_error_technical_detail, error.detail.orEmpty()),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 importFailed?.let { detail ->
                     Text(

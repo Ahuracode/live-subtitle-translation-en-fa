@@ -58,6 +58,7 @@ import dev.anilbeesetti.nextplayer.core.ui.designsystem.NextIcons
 import dev.anilbeesetti.nextplayer.core.ui.theme.NextPlayerTheme
 import dev.anilbeesetti.nextplayer.settings.composables.OptionsDialog
 import dev.anilbeesetti.nextplayer.settings.extensions.name
+import dev.anilbeesetti.nextplayer.settings.screens.livecaptions.MlKitFailureDetail
 import dev.anilbeesetti.nextplayer.settings.utils.LocalesHelper
 import java.nio.charset.Charset
 
@@ -629,6 +630,13 @@ private fun LiveCaptionsPreferences(
             enabled = state.mlKitReady != true && !state.mlKitDownloading,
             onClick = { onAction(SubtitlePreferencesUiEvent.DownloadMlKitModel) },
         )
+        if (state.mlKitFailed && !state.mlKitDownloading) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                MlKitFailureDetail(state.mlKitFailure)
+            }
+        }
         if (translator == LiveCaptionsTranslator.CTRANSLATE2 && state.isCTranslate2Available) {
             ClickablePreferenceItem(
                 title = stringResource(id = R.string.live_captions_ct2_dir),

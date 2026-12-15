@@ -18,6 +18,7 @@ import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger
 import dev.anilbeesetti.nextplayer.core.livecaptions.log.CaptionsLogger.Stage
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.LiveCaptionsStatus
 import dev.anilbeesetti.nextplayer.core.livecaptions.model.TranslatorStatus
+import dev.anilbeesetti.nextplayer.core.livecaptions.translate.MlKitDownloadDiagnostics
 import dev.anilbeesetti.nextplayer.core.livecaptions.translate.MlKitTranslator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -563,23 +564,17 @@ class LiveCaptionsController(context: Context) {
                     )
                     logger.i(Stage.MODELS, "downloading the Google ML Kit en→fa model from Google")
                     try {
+                        prepareMlKitDownload()
                         MlKitTranslator.download()
                         _mlKitReady.value = true
+                        _mlKitFailure.value = null
                         logger.i(Stage.MODELS, "Google ML Kit en→fa model downloaded")
                     } catch (e: MlKitTranslator.ModelUnavailableException) {
-                        val playServices = hasPlayServices()
-                        logger.e(
-                            Stage.MODELS,
-                            "Google ML Kit model download failed (Google Play services " +
-                                "${if (playServices) "installed" else "MISSING"})",
-                            e,
-                        )
-                        _mlKitReady.value = false
-                        checkModels("ML Kit download failed")
+                        val failure = onMlKitDownloadFailed(e)
                         report(
                             LiveCaptionsStatus.Error(
                                 LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED,
-                                (if (playServices) "" else "no Google Play services; ") + e.message,
+                                failure.detail,
                             ),
                         )
                         return@launch
@@ -744,28 +739,55 @@ class LiveCaptionsController(context: Context) {
     suspend fun downloadMlKitModel(): Boolean = withContext(Dispatchers.IO) {
         try {
             logger.i(Stage.MODELS, "downloading the Google ML Kit en→fa model from Google (settings)")
+            _mlKitFailure.value = null
+            prepareMlKitDownload()
             MlKitTranslator.download()
             _mlKitReady.value = true
             onModelsChanged()
             true
         } catch (e: MlKitTranslator.ModelUnavailableException) {
-            val playServices = hasPlayServices()
-            logger.e(
-                Stage.MODELS,
-                "Google ML Kit model download failed (Google Play services " +
-                    "${if (playServices) "installed" else "MISSING"})",
-                e,
-            )
-            _mlKitReady.value = false
-            checkModels("ML Kit download failed")
+            val failure = onMlKitDownloadFailed(e)
             setStatus(
                 LiveCaptionsStatus.Error(
                     LiveCaptionsStatus.Reason.TRANSLATOR_DOWNLOAD_FAILED,
-                    (if (playServices) "" else "no Google Play services; ") + e.message,
+                    failure.detail,
                 ),
             )
             false
         }
+    }
+
+    private val _mlKitFailure = MutableStateFlow<MlKitDownloadDiagnostics.Failure?>(null)
+
+    /** Why the last ML Kit download failed (kind + full technical text), null after a success. */
+    val mlKitFailure: StateFlow<MlKitDownloadDiagnostics.Failure?> = _mlKitFailure.asStateFlow()
+
+    /** Clears downloads a previous attempt left stuck in the system DownloadManager. Blocking. */
+    private fun prepareMlKitDownload() {
+        val cleared = runCatching { MlKitTranslator.clearStaleDownloads(appContext) }.getOrDefault(0)
+        if (cleared > 0) {
+            logger.i(Stage.MODELS, "ML Kit: removed $cleared stuck/failed DownloadManager download(s) before retrying")
+        }
+    }
+
+    /**
+     * Logs everything known about a failed ML Kit download (exception chain, an HTTP probe of
+     * Google's model server from this app, the DownloadManager rows) and publishes it. Blocking.
+     */
+    private fun onMlKitDownloadFailed(e: Exception): MlKitDownloadDiagnostics.Failure {
+        val failure = runCatching { MlKitDownloadDiagnostics.diagnose(appContext, e) }
+            .getOrElse { MlKitDownloadDiagnostics.Failure(MlKitDownloadDiagnostics.Kind.OTHER, MlKitDownloadDiagnostics.describe(e)) }
+        val playServices = hasPlayServices()
+        logger.e(
+            Stage.MODELS,
+            "Google ML Kit model download failed [${failure.kind}] (Google Play services " +
+                "${if (playServices) "installed" else "not visible"}):\n${failure.detail}",
+            e,
+        )
+        _mlKitFailure.value = failure
+        _mlKitReady.value = false
+        checkModels("ML Kit download failed")
+        return failure
     }
 
     /** Frees the disk space of the downloaded models; returns once they are deleted. */

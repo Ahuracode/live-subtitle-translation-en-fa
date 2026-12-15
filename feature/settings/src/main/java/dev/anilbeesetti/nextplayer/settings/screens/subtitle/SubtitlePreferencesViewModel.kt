@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.lifecycle.viewModelScope
 import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.livecaptions.LiveCaptionsController
+import dev.anilbeesetti.nextplayer.core.livecaptions.translate.MlKitDownloadDiagnostics
 import dev.anilbeesetti.nextplayer.core.model.Font
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsAsrEngine
 import dev.anilbeesetti.nextplayer.core.model.LiveCaptionsTranslator
@@ -42,6 +43,11 @@ class SubtitlePreferencesViewModel(
         viewModelScope.launch {
             liveCaptionsController.mlKitReady.collect { ready ->
                 stateInternal.update { it.copy(mlKitReady = ready) }
+            }
+        }
+        viewModelScope.launch {
+            liveCaptionsController.mlKitFailure.collect { failure ->
+                stateInternal.update { it.copy(mlKitFailure = failure) }
             }
         }
         viewModelScope.launch {
@@ -290,6 +296,8 @@ data class SubtitlePreferencesUiState(
     val mlKitDownloading: Boolean = false,
     /** The last ML Kit download from Settings failed. */
     val mlKitFailed: Boolean = false,
+    /** Why the last ML Kit download failed (hint kind + technical text), for the owner to send. */
+    val mlKitFailure: MlKitDownloadDiagnostics.Failure? = null,
 )
 
 sealed interface LiveCaptionsImportState {

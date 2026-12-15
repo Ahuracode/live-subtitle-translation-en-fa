@@ -481,6 +481,10 @@
     <string name="live_captions_asr_engine_voxnexus">VoxNexus-ASR-en-24M (MNN، سریع)</string>
     <string name="live_captions_translator_mlkit">Google ML Kit (روی دستگاه، پیش‌فرض)</string>
     <string name="live_captions_error_mlkit_download">مدل ترجمهٔ گوگل (ML Kit) دانلود نشد: اتصال به سرورهای گوگل برقرار نشد یا خدمات Google Play روی این گوشی نیست. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="live_captions_error_mlkit_google_refused">سرور گوگل دانلود را رد کرد (HTTP 403): گوگل این اتصال را ایرانی تشخیص می‌دهد (تحریم). VPN را طوری روشن کنید که کل گوشی (یا دست‌کم این برنامه) از سروری خارج از ایران رد شود که گوگل آن را ایرانی نمی‌داند، سپس دوباره بزنید. اگر با VPN هم همین را دیدید، سرور یا لوکیشن VPN را عوض کنید.</string>
+    <string name="live_captions_error_mlkit_unreachable">سرور دانلود گوگل (dl.google.com) از این گوشی در دسترس نبود (پاسخی نیامد). اتصال اینترنت، VPN یا DNS را بررسی کنید و دوباره بزنید.</string>
+    <string name="live_captions_error_mlkit_dm_disabled">برنامهٔ سیستمی «Download Manager» (مدیریت دانلود) غیرفعال است و ML Kit مدل را فقط با آن دانلود می‌کند. از تنظیمات گوشی › برنامه‌ها › نمایش برنامه‌های سیستمی › Download Manager آن را فعال کنید و دوباره بزنید.</string>
+    <string name="live_captions_error_technical_detail">جزئیات فنی (این متن را برای سازنده بفرستید):\n%1$s</string>
     <string name="live_captions_error_mlkit_not_ready">مدل ترجمهٔ انگلیسی به فارسی گوگل (ML Kit) هنوز دانلود نشده است؛ تا دانلود نشود زیرنویس فارسی نمایش داده نمی‌شود. از تنظیمات › زیرنویس › مدل ترجمهٔ گوگل آن را دانلود کنید.</string>
     <string name="live_captions_mlkit_model">مدل ترجمهٔ گوگل (ML Kit)</string>
     <string name="live_captions_mlkit_model_ready">دانلود شده (انگلیسی به فارسی، روی دستگاه)</string>

@@ -82,12 +82,30 @@ class MlKitTranslator private constructor(private val translator: Translator) :
                     )
                 }
             } catch (e: Exception) {
+                // class + message of every cause (and ML Kit's error code): the owner sends this
                 throw ModelUnavailableException(
                     "ML Kit could not download the English→Persian model from Google: " +
-                        (e.cause?.message ?: e.message ?: e.javaClass.simpleName),
+                        MlKitDownloadDiagnostics.describe(e),
                     e,
                 )
             }
+        }
+
+        /**
+         * Before a new attempt: a download that the system DownloadManager left paused (waiting
+         * to retry / for network) or failed blocks ML Kit, which only re-attaches to it ("New
+         * model is already in downloading, do nothing"). Removes those and lets ML Kit forget
+         * them, so the retry starts fresh on the current network (VPN). Returns how many.
+         */
+        fun clearStaleDownloads(context: android.content.Context): Int {
+            val ids = MlKitDownloadDiagnostics.staleDownloadIds(context)
+            if (ids.isEmpty()) return 0
+            runCatching {
+                context.getSystemService(android.app.DownloadManager::class.java)?.remove(*ids)
+            }
+            // ML Kit's own path that cancels its download task and clears its bookkeeping
+            delete()
+            return ids.size
         }
 
         /** Deletes the downloaded Persian model (English is part of ML Kit). Blocking. */
